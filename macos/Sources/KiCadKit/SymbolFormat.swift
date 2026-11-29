@@ -85,7 +85,7 @@ extension KiCadSymbol {
 
     static func color(_ c: KiCadSymbolColor) -> String { "\(c.red) \(c.green) \(c.blue) \(double(c.alpha))" }
 
-    func write(to out: inout String, keywords: String? = nil, footprintFilters: [String]? = nil) {
+    func write(to out: inout String, keywords: String? = nil, footprintFilters: [String]? = nil, unitName: String? = nil) {
         let (keywords, footprintFilters) = (keywords ?? self.keywords, footprintFilters ?? self.footprintFilters)
         let quotedName = SExpr.quoted(name)
         if let parent = extends {
@@ -135,7 +135,7 @@ extension KiCadSymbol {
         // the draw items by unit and body style, each group in KiCad's order
         var groups: [[Int]: [Item]] = [:]
         for item in sortedItems() { groups[[item.unit, item.bodyStyle], default: []].append(item) }
-        var unitPrefix = SExpr.quoted(name)
+        var unitPrefix = SExpr.quoted(unitName ?? name)
         unitPrefix.removeLast()
         for key in groups.keys.sorted(by: { $0[0] != $1[0] ? $0[0] < $1[0] : $0[1] < $1[1] }) {
             out += "(symbol \(unitPrefix)_\(key[0])_\(key[1])\""
