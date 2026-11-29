@@ -92,6 +92,7 @@ enum SymbolIcons {
 
 struct LibrarySidebar: View {
     @ObservedObject var editor: EditorState
+    @ObservedObject private var parts = PartCatalog.shared
     @State private var search = ""
 
     /// The parts of a category that match the search (by name, category or the real parts they model)
@@ -148,6 +149,8 @@ struct LibrarySidebar: View {
                     }
                 }
             }
+            // parts without simulation models: the user's own, and KiCad's symbols the search finds
+            PartsLibrarySection(editor: editor, catalog: parts, search: search)
             Section("Examples") {
                 ForEach(Examples.all.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }) { example in
                     Button {
@@ -173,6 +176,7 @@ struct LibrarySidebar: View {
         }
         .listStyle(.sidebar)
         .searchable(text: $search, placement: .sidebar, prompt: "Parts and examples")
+        .onChange(of: search) { _, text in parts.search(text) }
     }
 }
 

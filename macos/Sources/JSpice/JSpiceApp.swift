@@ -72,6 +72,8 @@ struct CircuitCommands: Commands {
             Button("Add Part…") { editor?.showQuickAdd = true }
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(editor == nil)
+            Button("New Part…") { editor?.showNewPart = true }
+                .disabled(editor == nil)
             Divider()
             Button("Edit Sketch…") {
                 if let chip = editor?.selectedMicrocontroller { editor?.editingSketch = chip.id }

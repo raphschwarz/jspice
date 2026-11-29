@@ -92,7 +92,7 @@ struct PCBPartSection: View {
                 if part == nil { Text("Wired to the board from elsewhere.") }
             }
             .sheet(isPresented: $choosing) {
-                FootprintPicker(board: board, current: part?.footprint ?? "") { setFootprint($0) }
+                FootprintPicker(board: board, current: part?.footprint ?? "", filters: element.part?.symbol.footprintFilters ?? []) { setFootprint($0) }
             }
             .onAppear {
                 footprint = part?.footprint ?? ""
@@ -106,6 +106,12 @@ struct PCBPartSection: View {
     private func setFootprint(_ text: String) {
         let id = element.id.uuidString
         let libID = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if element.kind == .part {
+            // a part without a model keeps its footprint itself, for all its units
+            let part = element.id
+            editor.edit("Change Footprint") { $0.updatePackage(of: part) { $0.footprint = libID } }
+            return
+        }
         editor.editBoard("Change Footprint") { $0.footprints[id] = libID.isEmpty ? nil : libID }
     }
 }
@@ -155,7 +161,10 @@ struct PCBDesignSection: View {
 struct FootprintPicker: View {
     @ObservedObject var board: BoardController
     let current: String
+    /// A symbol's footprint filters (KiCad's ki_fp_filters): with any, the list starts as the footprints they pass
+    var filters: [String] = []
     let choose: (String) -> Void
+    @State private var filtering = true
     @Environment(\.dismiss) private var dismiss
     @State private var library: KiCadFootprintLibrary?
     @State private var libraries: [String] = []
@@ -170,6 +179,14 @@ struct FootprintPicker: View {
     /// What the list shows: the library's footprints, or every library's that the search finds
     private var shown: [String] {
         let words = search.lowercased().split(separator: " ").map(String.init)
+        if !filters.isEmpty && filtering {
+            // of every library, the footprints the symbol's filters pass, as KiCad's footprint assignment filters them
+            return Array((everything ?? []).lazy.filter { id in
+                guard KiCadFootprintFilter.matches(id, filters: filters) else { return false }
+                let l = id.lowercased()
+                return words.allSatisfy { l.contains($0) }
+            }.prefix(400))
+        }
         guard !words.isEmpty else { return names.map { (selectedLibrary ?? "") + ":" + $0 } }
         let pool = everything ?? names.map { (selectedLibrary ?? "") + ":" + $0 }
         return Array(pool.lazy.filter { id in let l = id.lowercased(); return words.allSatisfy { l.contains($0) } }.prefix(400))
@@ -179,6 +196,11 @@ struct FootprintPicker: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Choose a Footprint").font(.headline)
+                if !filters.isEmpty {
+                    Toggle("Only those the symbol allows", isOn: $filtering)
+                        .toggleStyle(.checkbox)
+                        .help("The symbol's footprint filters: " + filters.joined(separator: ", "))
+                }
                 Spacer()
                 TextField("Search every library", text: $search)
                     .textFieldStyle(.roundedBorder)
@@ -232,7 +254,7 @@ struct FootprintPicker: View {
         }
         .task(id: search.isEmpty) {
             // every library's footprints, read once, for searching them all
-            guard !search.isEmpty, everything == nil, let library else { return }
+            guard !search.isEmpty || !filters.isEmpty, everything == nil, let library else { return }
             let all = libraries
             everything = await Task.detached { all.flatMap { lib in library.footprints(in: lib).map { lib + ":" + $0 } } }.value
         }

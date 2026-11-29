@@ -1,5 +1,6 @@
 import SwiftUI
 import CircuitKit
+import KiCadKit
 
 /// One circuit window: library | canvas, scopes and status bar | inspector.
 struct EditorView: View {
@@ -57,6 +58,7 @@ struct EditorView: View {
             }
         }
         .sheet(isPresented: $editor.showShortcuts) { ShortcutsSheet(editor: editor) }
+        .sheet(isPresented: $editor.showNewPart) { NewPartSheet(editor: editor, catalog: PartCatalog.shared) }
         .focusedSceneObject(editor)
         .onAppear {
             editor.undoManager = undoManager
@@ -223,6 +225,12 @@ struct StatusBar: View {
                       systemImage: "pianokeys")
                     .foregroundStyle(.secondary)
             }
+            if !unsimulated.isEmpty {
+                Label("Not simulated: " + unsimulated.prefix(6).joined(separator: ", ") + (unsimulated.count > 6 ? "…" : ""), systemImage: "cpu")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help("Parts without a simulation model: their pins are open circuits. They go to the board with their footprints.")
+            }
             if simulation.isRunning && !status.failed && status.achieved < 0.85 {
                 Label("Running at \(Int(status.achieved * 100)) % of that speed: the circuit is too complex for it",
                       systemImage: "tortoise.fill")
@@ -231,6 +239,8 @@ struct StatusBar: View {
             Spacer(minLength: 8)
             if let text = hoverDescription {
                 Text(text).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+            } else if editor.tool == .part, let part = editor.partToPlace {
+                Text("Click to place \(part.symbol.name)\(part.unitCount > 1 ? ", a unit at a time" : ""). Esc to stop.").foregroundStyle(.secondary)
             } else if let tool = editor.tool {
                 Text("Click or drag to place a \(tool.displayName.lowercased()). Esc to stop.").foregroundStyle(.secondary)
             }
@@ -241,11 +251,17 @@ struct StatusBar: View {
         .background(.bar)
     }
 
+    /// The parts the simulation leaves out (those without a model), by name
+    private var unsimulated: [String] { editor.circuit.unsimulatedParts }
+
     private var hoverDescription: String? {
         guard let id = editor.hovered else { return nil }
         let simulator = simulation.simulator
         guard let index = simulator.circuit.index(of: id) else { return nil }
         let element = simulator.circuit.elements[index]
+        if element.kind == .part {
+            return "\(element.name) · \(element.part?.value ?? "part") · not simulated (its pins are open circuits)"
+        }
         let name = element.name.isEmpty ? element.kind.displayName : "\(element.name) · \(element.kind.displayName)"
         if element.kind == .wire {
             let nodeVoltage = simulator.terminalVoltages(index).first ?? 0

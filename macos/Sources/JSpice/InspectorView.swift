@@ -154,6 +154,10 @@ struct ElementInspector: View {
                 BlockSection(editor: editor, element: element)
             }
 
+            if element.kind == .part {
+                PartSection(editor: editor, element: element)
+            }
+
             if MIDIMapping.mappable.contains(element.kind) {
                 Section("MIDI") {
                     let learning = editor.midiLearning == EditorState.MIDITarget(part: element.id, inner: nil)

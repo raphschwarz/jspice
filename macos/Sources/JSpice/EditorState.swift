@@ -24,6 +24,10 @@ final class EditorState: ObservableObject {
     @Published var tool: ElementKind?
     /// The block placed while the tool is `.block`
     @Published var blockToPlace: BlockDefinition?
+    /// The part without a simulation model (a KiCad symbol, or one of the user's own) placed while the tool is `.part`
+    @Published var partToPlace: PartDefinition?
+    /// The New Part sheet
+    @Published var showNewPart = false
     /// Op-amps whose maker's models are being downloaded
     @Published var makerModelLoading: Set<UUID> = []
     /// The blocks saved in the block library, read again when one is saved
@@ -229,6 +233,7 @@ final class EditorState: ObservableObject {
     func choose(_ kind: ElementKind?) {
         tool = kind
         if kind != .block { blockToPlace = nil }
+        if kind != .part { partToPlace = nil }
         showQuickAdd = false
         if let canvas { canvas.window?.makeFirstResponder(canvas) }
     }
@@ -241,6 +246,16 @@ final class EditorState: ObservableObject {
         }
         blockToPlace = block
         choose(.block)
+    }
+
+    /// Picks a part without a simulation model to place, or puts the tool away when it is the one already chosen
+    func choose(part: PartDefinition) {
+        if tool == .part && partToPlace?.libraryID == part.libraryID {
+            choose(nil)
+            return
+        }
+        partToPlace = part
+        choose(.part)
     }
 
     // MARK: - Blocks

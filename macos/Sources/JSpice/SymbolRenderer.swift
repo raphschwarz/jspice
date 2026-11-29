@@ -79,7 +79,7 @@ enum SymbolRenderer {
         case .wire, .ground, .netLabel, .nmos, .pmos, .npn, .pnp, .njfet, .pjfet, .opAmp, .ota, .timer555, .multiplier, .delayLine, .vactrol,
              .comparator, .vco, .vcf, .envelope, .vca, .sampleHold, .divider, .atmega328p, .atmega2560, .attiny85, .rp2040, .stm32f405, .stm32f373, .stm32f103,
              .logicGate, .flipFlop, .decadeCounter, .binaryCounter, .shiftRegister, .shiftIn, .ledDriver, .analogMux, .analogSelector, .pll, .dac, .dualDac, .spiAdc, .i2cDac, .i2sDac, .codec, .cvDac, .digitalDelay,
-             .port, .block, .triode, .pentode, .transformer, .behavioralSource,
+             .port, .block, .part, .triode, .pentode, .transformer, .behavioralSource,
              .microphone, .instrumentationAmp, .lineReceiver, .lineDriver, .audioPowerAmp, .compander, .balancedModulator, .mixerOscillator, .tappedTransformer, .functionGenerator, .nortonAmp, .bbdClock, .multiTapDelay, .effectsProcessor, .reverbBrick, .analogEngine, .footswitch, .jack, .regulator, .toneControl, .levelDetector,
              .springReverb, .agcPreamp, .barGraphDriver, .balancedCable:
             return 0
@@ -137,6 +137,8 @@ enum SymbolRenderer {
             if let package = element.chipPackage {
                 drawChip(package, title: package.name, led: false, posts: posts, at: a, b, unit: u, style: style, in: ctx)
             }
+        case .part:
+            drawPart(element, at: a, b, unit: u, style: style, in: ctx)
         case .logicGate:
             drawGate(element, at: a, b, unit: u, style: style, in: ctx)
         case .analogSwitch:
@@ -374,7 +376,7 @@ enum SymbolRenderer {
             path.move(to: CGPoint(x: x0 + 0.2 * u, y: 0.2 * u))
             path.addLine(to: CGPoint(x: x0 + 0.2 * u, y: -0.2 * u))
             path.addLine(to: CGPoint(x: x0 + 0.6 * u, y: -0.2 * u))
-        case .wire, .ground, .netLabel, .port, .block, .behavioralSource, .nmos, .pmos, .npn, .pnp, .njfet, .pjfet, .opAmp, .ota, .timer555, .multiplier, .delayLine, .vactrol,
+        case .wire, .ground, .netLabel, .port, .block, .part, .behavioralSource, .nmos, .pmos, .npn, .pnp, .njfet, .pjfet, .opAmp, .ota, .timer555, .multiplier, .delayLine, .vactrol,
              .comparator, .vco, .vcf, .envelope, .vca, .sampleHold, .divider, .atmega328p, .atmega2560, .attiny85, .rp2040, .stm32f405, .stm32f373, .stm32f103,
              .logicGate, .flipFlop, .decadeCounter, .binaryCounter, .shiftRegister, .shiftIn, .ledDriver, .analogMux, .analogSelector, .pll, .dac, .dualDac, .spiAdc, .i2cDac, .i2sDac, .codec, .cvDac, .digitalDelay,
              .triode, .pentode, .transformer,
@@ -1460,6 +1462,8 @@ enum SymbolRenderer {
         case .potentiometer, .analogSwitch:
             let middle = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
             return posts.count == 3 ? [(a, b), (middle, posts[2])] : [(a, b)]
+        case .part:
+            return partSegments(element, a: a, b: b, unit: u)
         default:
             return [(a, b)]
         }
@@ -1469,6 +1473,9 @@ enum SymbolRenderer {
     static func dotPath(_ element: Element, a: CGPoint, b: CGPoint, posts: [CGPoint], unit u: CGFloat)
         -> (from: CGPoint, to: CGPoint, hidden: ClosedRange<CGFloat>?)? {
         switch element.kind {
+        case .part:
+            // nothing flows through a part without a model
+            return nil
         case .ground, .netLabel, .probe, .atmega328p, .atmega2560, .attiny85, .rp2040, .stm32f405, .stm32f373, .stm32f103, .flipFlop, .decadeCounter, .binaryCounter, .shiftRegister,
              .analogMux, .analogSelector, .pll, .dac, .dualDac, .spiAdc, .i2cDac, .i2sDac, .codec, .cvDac:
             return nil

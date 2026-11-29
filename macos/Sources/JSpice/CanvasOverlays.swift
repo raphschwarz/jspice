@@ -1,5 +1,6 @@
 import SwiftUI
 import CircuitKit
+import KiCadKit
 
 // MARK: - Tool HUD
 
@@ -89,6 +90,7 @@ struct ZoomControl: View {
 /// press Return to place it
 struct QuickAddPalette: View {
     @ObservedObject var editor: EditorState
+    @ObservedObject private var catalog = PartCatalog.shared
     @State private var query = ""
     @State private var highlighted = 0
     @FocusState private var focused: Bool
@@ -96,6 +98,10 @@ struct QuickAddPalette: View {
     private enum Item: Hashable {
         case part(ElementKind)
         case example(String)
+        /// One of the user's own parts without a simulation model, by name
+        case ownPart(String)
+        /// A symbol of KiCad's libraries
+        case symbol(KiCadSymbolLibrary.Entry)
     }
 
     private var items: [Item] {
@@ -109,7 +115,10 @@ struct QuickAddPalette: View {
             guard let score = Self.score(text, [example.title]) else { return nil }
             return (.example(example.id), score + 10)
         }
-        return (parts + examples).sorted { $0.1 < $1.1 }.map(\.0)
+        // parts without models after JSpice's own: the user's, then KiCad's symbols the catalog's search found
+        let own = text.count < 2 ? [] : catalog.ownParts.filter { $0.name.lowercased().contains(text) }.map { Item.ownPart($0.name) }
+        let symbols = text.count < 2 ? [] : catalog.results.map { Item.symbol($0) }
+        return (parts + examples).sorted { $0.1 < $1.1 }.map(\.0) + own + symbols
     }
 
     /// Lower is better: the name starts with the text, a word does, it contains it, or its letters appear in order
@@ -195,7 +204,10 @@ struct QuickAddPalette: View {
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.separator, lineWidth: 0.5))
         .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
         .onAppear { focused = true }
-        .onChange(of: query) { _, _ in highlighted = 0 }
+        .onChange(of: query) { _, text in
+            highlighted = 0
+            catalog.search(text)
+        }
     }
 
     @ViewBuilder
@@ -225,6 +237,25 @@ struct QuickAddPalette: View {
                     Text("Example").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+            case .ownPart(let name):
+                Image(systemName: "square.dashed.inset.filled")
+                    .frame(width: 34, height: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                    Text("Your part · not simulated").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+            case .symbol(let entry):
+                Image(systemName: "memorychip")
+                    .frame(width: 34, height: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.name)
+                    Text("KiCad · " + entry.library + (entry.summary.isEmpty ? "" : " · " + entry.summary))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
             }
         }
         .padding(.horizontal, 8)
@@ -240,6 +271,16 @@ struct QuickAddPalette: View {
         case .example(let id)?:
             if let example = Examples.example(id) { editor.load(example) }
             close()
+        case .ownPart(let name)?:
+            if let symbol = catalog.ownParts.first(where: { $0.name == name }) {
+                editor.partToPlace = nil
+                editor.choose(part: PartDefinition(library: "", symbol: symbol))
+            }
+        case .symbol(let entry)?:
+            if let part = catalog.definition(for: entry) {
+                editor.partToPlace = nil
+                editor.choose(part: part)
+            }
         case nil:
             break
         }

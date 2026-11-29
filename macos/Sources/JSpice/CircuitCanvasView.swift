@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import QuartzCore
 import CircuitKit
+import KiCadKit
 
 /// SwiftUI wrapper of the schematic canvas.
 struct CircuitCanvas: NSViewRepresentable {
@@ -301,6 +302,7 @@ final class CircuitCanvasView: NSView {
         case .ammeter:
             return live ? SI.format(simulator.current(index), unit: "A") : "— A"
         case .loopProbe: return "T"
+        case .part: return element.part.map { $0.value.isEmpty ? $0.symbol.name : $0.value }
         case .resistor: return SI.format(element[param: "resistance"], unit: "Ω")
         case .potentiometer:
             return "\(SI.format(element[param: "resistance"], unit: "Ω")) · \(Int((element[param: "position"] * 100).rounded())) %"
@@ -421,7 +423,7 @@ final class CircuitCanvasView: NSView {
                 anchor = CGPoint(x: b.x + (horizontal ? 0.6 * away * unit : 0), y: b.y)
                 otherSide = horizontal && away < 0
                 horizontal = false
-            } else if element.kind == .timer555 || element.chipPackage != nil {
+            } else if element.kind == .timer555 || element.chipPackage != nil || element.kind == .part {
                 // centred above the chip
                 let points = element.extentPoints.map(screen)
                 anchor = CGPoint(x: (points.map(\.x).min()! + points.map(\.x).max()!) / 2, y: points.map(\.y).min()! - 0.4 * unit)
@@ -604,13 +606,19 @@ final class CircuitCanvasView: NSView {
             element.block = editor.blockToPlace
             element.name = editor.blockToPlace?.name ?? ""
         }
+        if kind == .part, let part = editor.partToPlace {
+            // the next unit of a package that is not whole yet (U1B after U1A), else a new package
+            let next = editor.circuit.nextUnit(of: part)
+            element.part = part.unit(next.unit)
+            element.name = next.name
+        }
         if placed { element.b = point + defaultOffset(of: element) }
         return element
     }
 
     /// Where a click puts a part's second point: a block runs down the page as long as its pins need
     private func defaultOffset(of element: Element) -> GridPoint {
-        element.kind == .block ? GridPoint(0, element.fixedLength ?? 2) : element.kind.defaultOffset
+        element.kind == .block ? GridPoint(0, element.fixedLength ?? 2) : element.kind == .part ? GridPoint(1, 0) : element.kind.defaultOffset
     }
 
     private func constrained(_ element: Element) -> Element {
