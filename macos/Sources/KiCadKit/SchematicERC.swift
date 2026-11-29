@@ -199,6 +199,8 @@ public enum KiCadERC {
         /// A pin's or a symbol's reference on its sheet path, a pin's number
         public var reference: String = ""
         public var pin: String = ""
+        /// A pin's symbol's id
+        public var symbol: String = ""
     }
 
     public struct Violation: Hashable, Sendable {
@@ -287,7 +289,7 @@ extension KiCadERC {
                 let name = node.pin.shownName.isEmpty ? "" : node.pin.shownName + ", "
                 return Item(kind: .pin, uuid: node.uuid, sheet: node.sheet, position: node.position,
                             description: "Symbol \(reference) Pin \(node.pin.shownNumber) [\(name)\(pinTypeName(node.pin.type))]",
-                            reference: reference, pin: node.pin.shownNumber)
+                            reference: reference, pin: node.pin.shownNumber, symbol: node.symbol?.uuid ?? "")
             case .wire: return Item(kind: .wire, uuid: node.uuid, sheet: node.sheet, position: node.position, description: "Wire")
             case .junction: return Item(kind: .junction, uuid: node.uuid, sheet: node.sheet, position: node.position, description: "Junction")
             case .noConnect: return Item(kind: .noConnect, uuid: node.uuid, sheet: node.sheet, position: node.position, description: "No Connect")
@@ -302,7 +304,8 @@ extension KiCadERC {
             let library = graph.library(of: symbol, file: graph.sheets[sheet].file)
             let reference = graph.reference(symbol, sheet: sheet, library: library, withUnit: true)
             return Item(kind: .symbol, uuid: symbol.uuid, sheet: sheet, position: symbol.position,
-                        description: "Symbol \(reference) [\(symbol.field("Value"))]", reference: graph.instance(symbol, sheet: sheet).reference)
+                        description: "Symbol \(reference) [\(symbol.field("Value"))]", reference: graph.instance(symbol, sheet: sheet).reference,
+                        symbol: symbol.uuid)
         }
 
         func sheetItem(_ box: KiCadSchematic.Sheet, sheet: Int) -> KiCadERC.Item {
@@ -973,6 +976,7 @@ extension KiCadERC {
                                              position: position, description: "Symbol \(graph.instance(symbol, sheet: sheet).reference) Pin \(pin.shownNumber)")
                             found.reference = graph.instance(symbol, sheet: sheet).reference
                             found.pin = pin.shownNumber
+                            found.symbol = symbol.uuid
                             add(.endpointOffGrid, [found], at: position, screen: sheet, specific: nil)
                             break
                         }

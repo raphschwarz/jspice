@@ -93,4 +93,19 @@ final class SchematicFormatTests: XCTestCase {
             + "are byte for byte what kicad-cli sch upgrade --force saves")
         XCTAssertGreaterThan(files, 0)
     }
+
+    /// KiCad plots every sheet of a schematic into one PDF
+    func testSchematicsArePlottedToPDF() throws {
+        let (installation, library) = try RandomSchematic.stockLibrary()
+        var random = RandomSchematic(seed: 3, library: library, mistakes: false)
+        let project = random.project(name: "plot", hierarchy: true)
+        let pdf = try folder().appendingPathComponent("plot.pdf")
+        try project.exportPDF(installation: installation, to: pdf)
+        let data = try Data(contentsOf: pdf)
+        XCTAssertEqual(String(decoding: data.prefix(5), as: UTF8.self), "%PDF-")
+        let pages = String(decoding: data, as: UTF8.self).components(separatedBy: "/Type /Page\n").count - 1
+            + String(decoding: data, as: UTF8.self).components(separatedBy: "/Type /Page ").count - 1
+        print("schematic plotted: \(data.count) bytes, \(pages) page objects for \(project.sheets.count + 1) sheet files")
+    }
 }
+
