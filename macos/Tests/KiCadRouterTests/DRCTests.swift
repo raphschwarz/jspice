@@ -157,6 +157,26 @@ final class DRCTests: XCTestCase {
                     }
                     continue
                 }
+                // (clearances at KiCad's limit once its shorts were at theirs: past that limit KiCad reports a short
+                // as a clearance, and one between two pads of one number not at all, so how many of its shorts the
+                // latter took, and so how many clearances it had when it reached the limit, goes by the order its
+                // threads met them in; so each clearance KiCad reports is one the port finds, as a clearance or as a
+                // short, past the limits)
+                if m < limit && type == "clearance"
+                    && report.violations.filter({ $0.type == "shorting_items" }).count == BoardDRC.errorLimit("shorting_items") {
+                    if unlimited == nil { unlimited = drc.runReport(limited: false) }
+                    let all = Set(unlimited!.violations.filter { $0.type == type }.map { key($0.type, $0.severity, $0.description, $0.items) })
+                    let shorts = Set(unlimited!.violations.filter { $0.type == "shorting_items" }.map { $0.items.joined(separator: " ") })
+                    let missing = report.violations.filter { v in
+                        v.type == type && !all.contains(key(v.type, v.severity, v.description, v.items.map(\.uuid)))
+                            && !shorts.contains(v.items.map(\.uuid).joined(separator: " "))
+                    }
+                    for v in missing.prefix(5) {
+                        differences.append("\(name): KiCad finds, ours does not even as a short past the limits: "
+                                           + key(v.type, v.severity, v.description, v.items.map(\.uuid)))
+                    }
+                    continue
+                }
                 if m != limit { differences.append("\(name): KiCad finds \(limit) \(type), its limit, ours \(m)") }
             }
             // (and once the shorts are, the copper's checks: KiCad reports what it would have as a short as a
