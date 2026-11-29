@@ -24,6 +24,15 @@ public struct KiCadInstallation: Sendable, Hashable {
 
     public var major: Int { Int(version.split(separator: ".").first ?? "") ?? 0 }
 
+    /// The stock symbol libraries (…/symbols, one .kicad_sym file a library), beside the footprints' (or where
+    /// KICAD10_SYMBOL_DIR says they are)
+    public func symbols(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL? {
+        for name in ["KICAD\(major)_SYMBOL_DIR", "KICAD_SYMBOL_DIR"] {
+            if let path = environment[name], !path.isEmpty { return URL(fileURLWithPath: path) }
+        }
+        return footprints?.deletingLastPathComponent().appendingPathComponent("symbols")
+    }
+
     /// "10.0", the folder KiCad keeps this version's settings in
     public var settingsVersion: String { "\(major).0" }
 
