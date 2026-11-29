@@ -178,6 +178,9 @@ def jfet_card(p):
         words.append('BETATCE=%.12g' % param(p, 'betatce'))
     else:
         words.append('BEX=%.12g' % param(p, 'bex'))
+    # the channel's noise from its charge (NLEV 3, GDSNOI) where asked for
+    if param(p, 'nlev') >= 3:
+        words.append('NLEV=3 GDSNOI=%.12g' % param(p, 'gdsnoi'))
     return ' '.join(words)
 
 MOS_LEVEL_CARD = {2: [('U0', 'u0'), ('XJ', 'xj'), ('VMAX', 'vmax'), ('NFS', 'nfs'), ('DELTA', 'delta'), ('UCRIT', 'ucrit'),
@@ -911,6 +914,19 @@ NOISE_CASES = [
         P('acVoltage', 'VG', dict(plus='gate', minus='GND'), amplitude=0.1, offset=-0.6, frequency=1000),
         P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=2200),
         P('njfet', 'J1', dict(gate='gate', drain='drain', source='GND'), **dict(TEST_JFET, kf=2e-16, af=1.1))]),
+    dict(id='jfet-charge-noise', note='the test JFET stage with the channel noise from its charge (NLEV 3, GDSNOI 1.4) and '
+         'flicker noise', source='VG', settle=0.001, output='drain', parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=12),
+        P('acVoltage', 'VG', dict(plus='gate', minus='GND'), amplitude=0.1, offset=-0.6, frequency=1000),
+        P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=2200),
+        P('njfet', 'J1', dict(gate='gate', drain='drain', source='GND'), **dict(TEST_JFET, kf=2e-16, af=1.1, nlev=3, gdsnoi=1.4))]),
+    dict(id='jfet-charge-noise-linear', note='a P-channel JFET (test card) in its linear region at 70 °C with NLEV 3: the '
+         'channel noise from its charge where the channel is not pinched off', source='VG', settle=0.001, output='drain',
+         temperature=70, parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=-3),
+        P('acVoltage', 'VG', dict(plus='gate', minus='GND'), amplitude=0.1, offset=0.3, frequency=1000),
+        P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=1000),
+        P('pjfet', 'J1', dict(gate='gate', drain='drain', source='GND'), **dict(TEST_JFET, pinchOff=-1.8, nlev=3, gdsnoi=0.8))]),
     dict(id='nmos-flicker', note='the test NMOS card (with its gate oxide) and flicker noise of its drain current (KF, AF 1.1), '
          'over the square of its gate capacitance', source='VG', settle=0.001, output='drain',
          parts=mos_stage('nmos', **dict(TEST_NMOS, kf=3e-36, af=1.1))),

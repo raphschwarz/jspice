@@ -6153,6 +6153,265 @@
    ]
   },
   {
+   "id": "jfet-charge-noise",
+   "note": "the test JFET stage with the channel noise from its charge (NLEV 3, GDSNOI 1.4) and flicker noise",
+   "source": "VG",
+   "settle": 0.001,
+   "part": "RD",
+   "terminal": "b",
+   "frequencies": [
+    10.0,
+    15.8489319,
+    25.1188643,
+    39.8107171,
+    63.0957344,
+    100.0,
+    158.489319,
+    251.188643,
+    398.107171,
+    630.957344,
+    1000.0,
+    1584.89319,
+    2511.88643,
+    3981.07171,
+    6309.57344,
+    10000.0,
+    15848.9319,
+    25118.8643,
+    39810.7171,
+    63095.7344,
+    100000.0,
+    158489.319,
+    251188.643,
+    398107.171,
+    630957.344,
+    1000000.0
+   ],
+   "density": [
+    3.35518294e-07,
+    2.66630278e-07,
+    2.11941209e-07,
+    1.68538613e-07,
+    1.34110972e-07,
+    1.06824556e-07,
+    8.52256045e-08,
+    6.81626056e-08,
+    5.47243965e-08,
+    4.41905924e-08,
+    3.59914122e-08,
+    2.96744594e-08,
+    2.48766407e-08,
+    2.13004491e-08,
+    1.86952941e-08,
+    1.68455142e-08,
+    1.55656842e-08,
+    1.47009488e-08,
+    1.41281306e-08,
+    1.37544374e-08,
+    1.35133356e-08,
+    1.3358969e-08,
+    1.32606384e-08,
+    1.31982007e-08,
+    1.31586068e-08,
+    1.31334479e-08
+   ],
+   "parts": [
+    {
+     "kind": "dcVoltage",
+     "name": "VDD",
+     "params": {
+      "voltage": 12
+     },
+     "connections": {
+      "plus": "vdd",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "acVoltage",
+     "name": "VG",
+     "params": {
+      "amplitude": 0.1,
+      "offset": -0.6,
+      "frequency": 1000
+     },
+     "connections": {
+      "plus": "gate",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RD",
+     "params": {
+      "resistance": 2200
+     },
+     "connections": {
+      "a": "vdd",
+      "b": "drain"
+     }
+    },
+    {
+     "kind": "njfet",
+     "name": "J1",
+     "params": {
+      "pinchOff": -1.8,
+      "idss": 0.006,
+      "lambda": 0.02,
+      "b": 0.85,
+      "rd": 15,
+      "rs": 8,
+      "saturationCurrent": 2e-13,
+      "cgs": 4e-12,
+      "cgd": 1.5e-12,
+      "pb": 0.8,
+      "fc": 0.6,
+      "tcv": 0.0025,
+      "bex": -1.5,
+      "xti": 3,
+      "kf": 2e-16,
+      "af": 1.1,
+      "nlev": 3,
+      "gdsnoi": 1.4
+     },
+     "connections": {
+      "gate": "gate",
+      "drain": "drain",
+      "source": "GND"
+     }
+    }
+   ]
+  },
+  {
+   "id": "jfet-charge-noise-linear",
+   "note": "a P-channel JFET (test card) in its linear region at 70 \u00b0C with NLEV 3: the channel noise from its charge where the channel is not pinched off",
+   "source": "VG",
+   "settle": 0.001,
+   "part": "RD",
+   "terminal": "b",
+   "frequencies": [
+    10.0,
+    15.8489319,
+    25.1188643,
+    39.8107171,
+    63.0957344,
+    100.0,
+    158.489319,
+    251.188643,
+    398.107171,
+    630.957344,
+    1000.0,
+    1584.89319,
+    2511.88643,
+    3981.07171,
+    6309.57344,
+    10000.0,
+    15848.9319,
+    25118.8643,
+    39810.7171,
+    63095.7344,
+    100000.0,
+    158489.319,
+    251188.643,
+    398107.171,
+    630957.344,
+    1000000.0
+   ],
+   "density": [
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889382e-09,
+    1.87889381e-09,
+    1.87889381e-09,
+    1.87889381e-09,
+    1.87889381e-09,
+    1.87889379e-09,
+    1.87889375e-09,
+    1.87889366e-09,
+    1.87889342e-09,
+    1.87889283e-09,
+    1.87889134e-09
+   ],
+   "parts": [
+    {
+     "kind": "dcVoltage",
+     "name": "VDD",
+     "params": {
+      "voltage": -3
+     },
+     "connections": {
+      "plus": "vdd",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "acVoltage",
+     "name": "VG",
+     "params": {
+      "amplitude": 0.1,
+      "offset": 0.3,
+      "frequency": 1000
+     },
+     "connections": {
+      "plus": "gate",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RD",
+     "params": {
+      "resistance": 1000
+     },
+     "connections": {
+      "a": "vdd",
+      "b": "drain"
+     }
+    },
+    {
+     "kind": "pjfet",
+     "name": "J1",
+     "params": {
+      "pinchOff": -1.8,
+      "idss": 0.006,
+      "lambda": 0.02,
+      "b": 0.85,
+      "rd": 15,
+      "rs": 8,
+      "saturationCurrent": 2e-13,
+      "cgs": 4e-12,
+      "cgd": 1.5e-12,
+      "pb": 0.8,
+      "fc": 0.6,
+      "tcv": 0.0025,
+      "bex": -1.5,
+      "xti": 3,
+      "nlev": 3,
+      "gdsnoi": 0.8
+     },
+     "connections": {
+      "gate": "gate",
+      "drain": "drain",
+      "source": "GND"
+     }
+    }
+   ],
+   "temperature": 70
+  },
+  {
    "id": "nmos-flicker",
    "note": "the test NMOS card (with its gate oxide) and flicker noise of its drain current (KF, AF 1.1), over the square of its gate capacitance",
    "source": "VG",

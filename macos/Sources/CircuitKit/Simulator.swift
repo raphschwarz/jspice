@@ -5327,7 +5327,15 @@ public final class Simulator {
                 let n = Self.jfetNodes({ nodes[$0] }, j)
                 let r = j.currents(vgs: j.polarity * (voltage(n.g) - voltage(n.sp)), vgd: j.polarity * (voltage(n.g) - voltage(n.dp)),
                                    gmin: Self.junctionGmin)
-                current(name, 8.0 / 3 * kT * abs(r.gm), n.dp, n.sp)
+                if j.chargeNoise {
+                    // (NLEV 3: from the channel's charge, ngspice's, over the linear region's share of the channel)
+                    let vgs = j.polarity * (voltage(n.g) - voltage(n.sp)), vds = j.polarity * (voltage(n.dp) - voltage(n.sp))
+                    let vgst = vgs - j.threshold
+                    let alpha = vgst >= vds ? 1 - vds / vgst : 0
+                    current(name, 4 * kT * 2.0 / 3 * j.beta * vgst * (1 + alpha + alpha * alpha) / (1 + alpha) * j.gdsnoi, n.dp, n.sp)
+                } else {
+                    current(name, 8.0 / 3 * kT * abs(r.gm), n.dp, n.sp)
+                }
                 // (the drain's current: the channel's less the gate-drain junction's)
                 flicker(j.kf, j.af, r.cdrain - r.cgd, n.dp, n.sp)
                 if j.hasDrainNode { current(name + " drain resistance", 4 * kT / j.rd, n.d, n.dp) }

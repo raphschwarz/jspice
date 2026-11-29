@@ -7,8 +7,10 @@ import Foundation
 /// temperature of the threshold, the transconductance and the gate's saturation current. `crosscheck.py` checks it.
 ///
 /// A drawn JFET is set by its pinch-off voltage and IDSS, the drain current with the gate at the source in saturation;
-/// a card's BETA is IDSS over the pinch-off voltage squared (with B at 1). Not modelled: PSpice's extensions (the gate
-/// junction's N and grading M, ISR and NR, ALPHA and VK).
+/// a card's BETA is IDSS over the pinch-off voltage squared (with B at 1). Its noise is ngspice's (`jfetnoi.c`): the
+/// channel's thermal noise from its transconductance, or with NLEV 3 from the channel's charge scaled by GDSNOI, the
+/// resistances' and the drain current's flicker noise. Not modelled: PSpice's extensions (the gate junction's N and
+/// grading M, ISR and NR, ALPHA and VK).
 final class SpiceJFET {
     // (a class: the model is read at every Newton-Raphson iteration, and copying its values each time cost more than
     // what they give; it is never changed once made)
@@ -23,6 +25,8 @@ final class SpiceJFET {
     /// Depletion capacitances at zero bias, the gate potential, and the straight continuation above FC times it
     var cgs = 0.0, cgd = 0.0, pb = 1.0, fcv = 0.5, f1 = 0.0, f2 = 1.0, f3 = 1.0
     var kf = 0.0, af = 1.0
+    /// The channel's noise from its charge, as ngspice's NLEV 3 (else from its transconductance), and GDSNOI
+    var chargeNoise = false, gdsnoi = 1.0
     var vt = Simulator.thermalVoltage
     /// The junction voltage above which SPICE limits Newton-Raphson's steps
     var critical = 0.0
@@ -73,6 +77,8 @@ final class SpiceJFET {
         rs = max(p("rs"), 0)
         kf = max(p("kf"), 0)
         af = p("af")
+        chargeNoise = p("nlev") >= 3
+        gdsnoi = p("gdsnoi")
 
         // at temperature (jfettemp.c)
         let ratio = kelvin / tnom
@@ -196,12 +202,13 @@ final class SpiceJFET {
     static let card: [(spice: String, key: String)] = [
         ("VTO", "pinchOff"), ("LAMBDA", "lambda"), ("B", "b"), ("RD", "rd"), ("RS", "rs"), ("IS", "saturationCurrent"),
         ("CGS", "cgs"), ("CGD", "cgd"), ("PB", "pb"), ("FC", "fc"), ("TCV", "tcv"), ("BEX", "bex"),
-        ("BETATCE", "betatce"), ("XTI", "xti"), ("EG", "eg"), ("KF", "kf"), ("AF", "af"),
+        ("BETATCE", "betatce"), ("XTI", "xti"), ("EG", "eg"), ("KF", "kf"), ("AF", "af"), ("NLEV", "nlev"),
+        ("GDSNOI", "gdsnoi"),
     ]
     static let aliases = ["VT0": "VTO"]
     /// Parameters a card can have that JSpice leaves out, with the value that makes no difference
     static let ignored: [String: Double] = ["TNOM": 27, "AREA": 1, "M": 0.5, "N": 1, "ISR": 0, "NR": 2, "ALPHA": 0, "VK": 0,
-                                            "NLEV": 2, "GDSNOI": 1, "LEVEL": 1]
+                                            "LEVEL": 1]
     /// SPICE's values for the parameters whose defaults in JSpice are not SPICE's
     static let spiceDefaults: [String: Double] = ["pinchOff": -2, "lambda": 0, "cgs": 0, "cgd": 0]
 

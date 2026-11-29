@@ -80,6 +80,25 @@ final class NoiseTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(result.input?.first), (4 * kT * 1000).squareRoot(), accuracy: 1e-12)
     }
 
+    /// A JFET card's NLEV 3 and GDSNOI (its channel's noise from its charge, as ngspice's) are read and written back
+    func testJFETChannelNoiseLevelIsKept() throws {
+        let text = """
+        jfet noise
+        VDD vdd 0 12
+        RD vdd d 2.2k
+        J1 d 0 0 JN
+        .model JN NJF(VTO=-2 BETA=1m NLEV=3 GDSNOI=1.4)
+        .end
+        """
+        let imported = SpiceNetlist.parse(text)
+        XCTAssertTrue(imported.warnings.isEmpty, "\(imported.warnings)")
+        let j1 = try XCTUnwrap(imported.parts.first { $0.name == "J1" })
+        XCTAssertEqual(j1.params["nlev"], 3)
+        XCTAssertEqual(j1.params["gdsnoi"], 1.4)
+        let deck = SpiceNetlist.export(try SpiceNetlist.circuit(from: text).circuit)
+        XCTAssertTrue(deck.contains("NLEV=3") && deck.contains("GDSNOI=1.4"), deck)
+    }
+
     /// Flicker noise is KF times the current to the power AF over the frequency: a diode's 1/f noise against its shot
     /// noise, its corner where the two are equal, and the part it is listed under
     func testFlickerNoiseOfADiode() throws {

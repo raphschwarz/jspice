@@ -1336,6 +1336,8 @@ extension ElementKind {
         ParamSpec("eg", "Band gap (EG)", unit: "eV", default: 1.11, range: 0.5...3.5, log: false, advanced: true),
         ParamSpec("kf", "Flicker noise coefficient (KF)", unit: "", default: 0, range: 0...1e-12, log: false, advanced: true),
         ParamSpec("af", "Flicker noise exponent (AF)", unit: "", default: 1, range: 0.5...2, log: false, advanced: true),
+        ParamSpec("nlev", "Channel noise equation (NLEV: 2 SPICE's, from the transconductance; 3 from the channel's charge)", unit: "", default: 2, range: 1...3, log: false, advanced: true),
+        ParamSpec("gdsnoi", "Channel noise coefficient at NLEV 3 (GDSNOI)", unit: "", default: 1, range: 0...10, log: false, advanced: true),
     ]
 
     /// The rest of a diode's SPICE model card (diodes, Zener diodes and LEDs alike)
