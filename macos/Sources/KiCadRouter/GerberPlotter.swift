@@ -725,9 +725,10 @@ public final class GerberPlotter: Plotter {
         selectApertureWithAttributes(pos, data, size: .zero, radius: diameter / 2, angle: orient, kind: kind)
     }
 
-    override func plotText(_ pos: IPoint, _ text: [Unicode.Scalar], _ attributes: StrokeFont.Attributes, _ data: PlotMetadata?) {
+    override func plotText(_ pos: IPoint, _ text: [Unicode.Scalar], _ attributes: StrokeFont.Attributes, _ data: PlotMetadata?,
+                           color: PlotColor? = nil) {
         formatNetAttribute(data)
-        super.plotText(pos, text, attributes, data)
+        super.plotText(pos, text, attributes, data, color: color)
     }
 
     public override func setLayerPolarity(_ positive: Bool) { write(positive ? "%LPD*%" : "%LPC*%") }

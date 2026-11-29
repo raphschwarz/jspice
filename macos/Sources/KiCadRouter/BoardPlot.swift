@@ -38,6 +38,22 @@ public struct BoardPlotOptions: Sendable {
     /// Unplated holes' pads no bigger than their holes left off copper (set for a copper layer)
     var skipNPTHPads = false
 
+    // What the drawings' formats (SVG and PDF) take, which a Gerber file has none of
+    /// --mirror
+    public var mirror = false
+    /// --black-and-white
+    public var blackAndWhite = false
+    /// The page's frame and title block drawn (GetPlotFrameRef)
+    public var plotFrameRef = false
+    /// --drill-shape-opt: no marks where holes are, small ones, or the holes as they are (KiCad's own choice for
+    /// these formats; a Gerber file never has them)
+    public enum DrillMarks: Int, Sendable { case none = 0, small, full }
+    public var drillMarks = DrillMarks.none
+    /// --fit-page-to-board (SVG)
+    public var svgFitPageToBoard = false
+    /// The colours layers are drawn in (the colour theme)
+    public var colors = PlotColors.kicadDefault
+
     public init() {}
 }
 
@@ -59,6 +75,12 @@ struct BoardItemsPlotter {
     var onExternalCopperLayer: Bool { layerMask.contains(0) || layerMask.contains(2) }
     var onSolderMaskLayer: Bool { layerMask.contains(1) || layerMask.contains(3) }
     var onSolderPasteLayer: Bool { layerMask.contains(13) || layerMask.contains(15) }
+
+    /// BRDITEMS_PLOTTER::getColor: a layer's colour, light grey where it is white (which white paper would not show)
+    func getColor(_ layer: Int) -> PlotColor {
+        let color = options.colors.color(layer)
+        return color == .white ? .lightGray : color
+    }
 
     static func isFab(_ layer: Int) -> Bool { layer == 33 || layer == 35 }
     func hideDNPItems(_ layer: Int) -> Bool { options.hideDNPFootprintsOnFabLayers && Self.isFab(layer) }
@@ -82,7 +104,7 @@ struct BoardItemsPlotter {
         }
     }
 
-    func plotPad(_ shape: PadShape, _ source: PlotBoard.Pad, _ fp: PlotBoard.Footprint, layer: Int) {
+    func plotPad(_ shape: PadShape, _ source: PlotBoard.Pad, _ fp: PlotBoard.Footprint, layer: Int, color: PlotColor) {
         let p = shape.pad
         let shapePos = p.shapePos
         var metadata = PlotMetadata()
@@ -115,6 +137,7 @@ struct BoardItemsPlotter {
         } else {
             metadata.netAttributeType = PlotMetadata.netInfoComponent
         }
+        plotter.setColor(color != .white ? color : .lightGray)
         switch p.kind {
         case .circle:
             plotter.flashPadCircle(shapePos, diameter: p.size.x, metadata)
@@ -149,7 +172,7 @@ struct BoardItemsPlotter {
     }
 
     /// PlotStandardLayer's plotPadLayer: a pad on a layer, grown or shrunk by the layer's margin
-    func plotPadLayer(_ source: PlotBoard.Pad, _ fp: PlotBoard.Footprint, layer: Int) {
+    func plotPadLayer(_ source: PlotBoard.Pad, _ fp: PlotBoard.Footprint, layer: Int, color: PlotColor) {
         let pad = source.pad
         let maxError = board.maxError
         var margin = IPoint.zero
@@ -179,24 +202,24 @@ struct BoardItemsPlotter {
         switch pad.kind {
         case .circle, .oval:
             shape.pad.size = plotSize
-            if options.skipNPTHPads && shape.pad.size == pad.drill && pad.attribute == .npth { return }
-            plotPad(shape, source, fp, layer: layer)
+            if options.skipNPTHPads && options.drillMarks == .none && shape.pad.size == pad.drill && pad.attribute == .npth { return }
+            plotPad(shape, source, fp, layer: layer, color: color)
         case .rect:
             shape.pad.size = plotSize
             if maskClearance > 0 {
                 shape.pad.kind = .roundrect
                 shape.setCornerRadius(maskClearance)
             }
-            plotPad(shape, source, fp, layer: layer)
+            plotPad(shape, source, fp, layer: layer, color: color)
         case .trapezoid:
             if maskClearance == 0 {
-                plotPad(shape, source, fp, layer: layer)
+                plotPad(shape, source, fp, layer: layer, color: color)
             } else {
                 let dx = pad.size.x / 2, dy = pad.size.y / 2, ddx = pad.delta.x / 2, ddy = pad.delta.y / 2
                 var outline = PolySet([[LineChain([IPoint(-dx - ddy, dy + ddx), IPoint(dx + ddy, dy - ddx),
                                                    IPoint(dx - ddy, -dy + ddx), IPoint(-dx + ddy, -dy - ddx)], closed: true)]])
                 outline.inflateWithLinkedHoles(maskClearance, .roundAllCorners, maxError: maxError)
-                plotPad(polygonPad(outline), source, fp, layer: layer)
+                plotPad(polygonPad(outline), source, fp, layer: layer, color: color)
             }
         case .roundrect:
             if sameXY {
@@ -206,11 +229,11 @@ struct BoardItemsPlotter {
             } else {
                 shape.pad.size = plotSize
             }
-            plotPad(shape, source, fp, layer: layer)
+            plotPad(shape, source, fp, layer: layer, color: color)
         case .chamferedRect:
             if maskClearance <= 0 {
                 shape.pad.size = plotSize
-                plotPad(shape, source, fp, layer: layer)
+                plotPad(shape, source, fp, layer: layer, color: color)
             } else {
                 var local = pad
                 local.pos = .zero
@@ -219,7 +242,7 @@ struct BoardItemsPlotter {
                 if !sameXY { local.size = plotSize }
                 guard var outline = board.world.padPolygon(local, primitives: [], errorLocation: .inside) else { return }
                 if sameXY { outline.inflateWithLinkedHoles(maskClearance, .roundAllCorners, maxError: maxError) }
-                plotPad(polygonPad(outline), source, fp, layer: layer)
+                plotPad(polygonPad(outline), source, fp, layer: layer, color: color)
             }
         case .custom:
             guard let pieces = board.primitivePieces(source, errorLocation: .inside) else {
@@ -230,7 +253,7 @@ struct BoardItemsPlotter {
             merged.inflateWithLinkedHoles(maskClearance, .roundAllCorners, maxError: maxError)
             var dummy = polygonPad(merged, anchorSize: pad.size, anchorRect: pad.anchorRect)
             if maskClearance < 0 { dummy.pad.size = IPoint(max(0, plotSize.x), max(0, plotSize.y)) }
-            plotPad(dummy, source, fp, layer: layer)
+            plotPad(dummy, source, fp, layer: layer, color: color)
         }
     }
 
@@ -290,6 +313,8 @@ struct BoardItemsPlotter {
         guard onLayerMask(item.layer) else { return }
         var metadata = PlotMetadata()
         if PlotBoard.isCopper(item.layer) { metadata.apertureAttribute = .nonConductor }
+        let color = getColor(item.layer)
+        plotter.setColor(color)
         var attrs = t.attributes
         attrs.strokeWidth = t.penWidth
         attrs.angle = t.drawRotation
@@ -302,7 +327,7 @@ struct BoardItemsPlotter {
         }
         let positions = Self.linePositions(t, count: lines.count)
         for (line, pos) in zip(lines, positions) {
-            plotter.plotText(pos, line, attrs, plotter.isGerber ? metadata : nil)
+            plotter.plotText(pos, line, attrs, plotter.isGerber ? metadata : nil, color: color)
         }
     }
 
@@ -319,6 +344,8 @@ struct BoardItemsPlotter {
 
     func plotDimension(_ d: PlotBoard.DimensionItem) {
         guard onLayerMask(d.layer) else { return }
+        let color = options.colors.color(d.layer)
+        plotter.setColor(color != .white ? color : .lightGray)
         if let t = d.text { plotText(t) }
         for shape in d.dimension.shapes {
             var s = PlotBoard.ShapeItem(drawing: BoardWorld.Drawing(kind: .segment))
@@ -364,6 +391,7 @@ struct BoardItemsPlotter {
                 hatchedFill = false
             }
         }
+        plotter.setColor(getColor(s.layer))
         var metadata = PlotMetadata()
         if let fp {
             metadata.componentReference = fp.reference
@@ -474,7 +502,14 @@ struct BoardItemsPlotter {
                 if let g = gerber {
                     g.plotPolyAsRegion(chain, fill: solidFill ? .filled : .noFill, width: thickness, metadata)
                 } else {
-                    plotter.plotPoly(chain: LineChain(chain.points, closed: true), fill: solidFill ? .filled : .noFill, width: thickness, data)
+                    // (the outline's points, its corners' arcs cut as ROUNDRECT::TransformToPolygon cuts them: to a
+                    // fifth of SHAPE_ARC::DefaultAccuracyForPCB)
+                    var outline = LineChain(chain.points, closed: true)
+                    if radius > 0 {
+                        outline = BoardWorld.roundRect(start: IPoint(minX, minY), width: maxX - minX, height: maxY - minY,
+                                                       radius: radius, maxError: 1000).lineChain
+                    }
+                    plotter.plotPoly(chain: outline, fill: solidFill ? .filled : .noFill, width: thickness, data)
                 }
             }
         } else {
@@ -642,6 +677,7 @@ struct BoardItemsPlotter {
                 metadata.netAttributeType = PlotMetadata.netInfoNet
             }
         }
+        plotter.setColor(getColor(layer))
         plotter.startBlock()
         for outline in polys {
             if let g = gerber {
@@ -670,7 +706,9 @@ struct BoardItemsPlotter {
                 if pad.layerSet.isDisjoint(with: mask) { continue }
                 if onCopper && !board.isOnCopperLayer(pad) { continue }
                 if onCopper && pad.flashed.isDisjoint(with: mask) { continue }
-                for layer in layers { plotPadLayer(pad, fp, layer: layer) }
+                // (one layer at a time is plotted: its colour)
+                let color = mask.count == 1 ? options.colors.color(mask.first!) : PlotColor.black
+                for layer in layers { plotPadLayer(pad, fp, layer: layer, color: color) }
             }
             if fp.dnp && !options.hideDNPFootprintsOnFabLayers && options.crossoutDNPFootprintsOnFabLayers
                 && ((mask.contains(35) && fp.layer == 0) || (mask.contains(33) && fp.layer == 2)) {
@@ -692,6 +730,9 @@ struct BoardItemsPlotter {
             if diameter <= 0 { continue }
             metadata.notInNet = via.netName.isEmpty
             metadata.netName = via.netName
+            var color = mask.count == 1 ? options.colors.color(mask.first!) : PlotColor.unspecified
+            if color == .unspecified || color == .white { color = .lightGray }
+            plotter.setColor(color)
             plotter.flashPadCircle(via.start, diameter: diameter, plotter.isGerber ? metadata : nil)
         }
         plotter.endBlock()
@@ -710,6 +751,7 @@ struct BoardItemsPlotter {
             let margin = onMask ? board.solderMaskExpansion(track) : 0
             let width = track.width + 2 * margin
             let data: PlotMetadata? = plotter.isGerber ? metadata : nil
+            plotter.setColor(getColor(track.layer))
             if track.kind == .arc {
                 let center = KiMath.arcCenter(track.start, track.mid, track.end)
                 let radius = min(center.distance(track.start), Double(Int32.max) / 2.0)
@@ -759,6 +801,7 @@ struct BoardItemsPlotter {
     mutating func plotOneBoardLayer(_ layer: Int, isPrimaryLayer: Bool) {
         let saved = options
         defer { options = saved }
+        plotter.setColor(.black)
         if PlotBoard.isCopper(layer) {
             options.skipNPTHPads = true
             plotStandardLayer([layer])
@@ -767,11 +810,16 @@ struct BoardItemsPlotter {
         switch layer {
         case 1, 3:
             plotSolderMaskLayer([layer])
+        case 9, 11, 13, 15:
+            // (glue and paste: no marks where holes are)
+            options.drillMarks = .none
+            plotStandardLayer([layer])
         case 5, 7:
             if options.subtractMaskFromSilk {
                 if plotter.isGerber && isPrimaryLayer {
                     plotStandardLayer([layer])
                     plotter.setLayerPolarity(false)
+                    options.drillMarks = .none
                     plotSolderMaskLayer([layer == 5 ? 1 : 3])
                     plotter.setLayerPolarity(true)
                 } else {

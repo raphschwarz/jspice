@@ -1375,6 +1375,16 @@ extension BoardWorld {
         var shapes: [(Int, Int)] = []
         var arcs: [ShapeArc] = []
 
+        /// The outline as a closed SHAPE_LINE_CHAIN, its arcs kept
+        var lineChain: LineChain {
+            var chain = LineChain()
+            chain.points = points
+            chain.shapes = shapes.map { ShapeIndices($0.0, $0.1) }
+            chain.arcs = arcs
+            chain.setClosed(true)
+            return chain
+        }
+
         /// A point, unless it is the last one again
         mutating func append(_ p: IPoint) {
             guard points.last != p else { return }

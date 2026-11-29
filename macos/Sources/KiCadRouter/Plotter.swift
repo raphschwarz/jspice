@@ -66,6 +66,14 @@ open class Plotter {
     /// The render settings' default pen width (a hairline at 1200 dpi, as StartPlotBoard sets it)
     public var defaultPenWidth = BoardWorld.iuScaled(0.0212)
     public var creator = ""
+    /// The page's size in mils (PAGE_INFO::GetSizeMils of the plotter's page settings): A4 on its side, until set
+    public var pageSizeMils = DPoint(11693, 8268)
+    /// The name of the file plotted to (m_filename), and the title it is given (SetTitle)
+    public var fileName = ""
+    public var title = ""
+    /// The lengths of a dashed line's dashes and gaps, in line widths (RENDER_SETTINGS's ratios)
+    public var dashLengthRatio = 12.0
+    public var gapLengthRatio = 3.0
     public var headerExtraLines: [String] = []
     /// What has been written so far
     public var output = ""
@@ -278,13 +286,107 @@ open class Plotter {
         finishTo(end)
     }
 
+    // MARK: - Markers (what a drill map marks holes with)
+
+    /// MARKER_COUNT
+    public static let markerCount = 58
+
+    private static let markerPatterns: [UInt8] = [
+        0o003, 0o100, 0o014, 0o040, 0o020,
+        0o103, 0o017, 0o043, 0o023, 0o114, 0o140, 0o120, 0o054, 0o034, 0o060,
+        0o117, 0o143, 0o123, 0o057, 0o037, 0o063, 0o154, 0o134, 0o074,
+        0o174, 0o163, 0o157, 0o137, 0o077,
+        0o177,
+        0o110, 0o104, 0o101, 0o050, 0o044, 0o041, 0o030, 0o024, 0o021, 0o150, 0o144, 0o141, 0o130, 0o124, 0o121, 0o070,
+        0o064, 0o061, 0o170, 0o164, 0o161,
+        0o102, 0o042, 0o022, 0o142, 0o122, 0o062, 0o162]
+
+    func markerSquare(_ position: IPoint, _ radius: Int) {
+        let r = KiMath.round(Double(radius) / 1.4142)
+        let corners = [IPoint(position.x + r, position.y + r), IPoint(position.x + r, position.y - r),
+                       IPoint(position.x - r, position.y - r), IPoint(position.x - r, position.y + r),
+                       IPoint(position.x + r, position.y + r)]
+        plotPoly(corners, fill: .noFill, width: currentPenWidth, nil)
+    }
+
+    func markerCircle(_ position: IPoint, _ radius: Int) {
+        circle(position, diameter: radius * 2, fill: .noFill, width: currentPenWidth)
+    }
+
+    func markerLozenge(_ position: IPoint, _ radius: Int) {
+        let corners = [IPoint(position.x, position.y + radius), IPoint(position.x + radius, position.y),
+                       IPoint(position.x, position.y - radius), IPoint(position.x - radius, position.y),
+                       IPoint(position.x, position.y + radius)]
+        plotPoly(corners, fill: .noFill, width: currentPenWidth, nil)
+    }
+
+    /// PLOTTER::Marker: one of the marks a drill map knows its tools by, made of a cross, a circle, a square, a
+    /// lozenge and bars
+    public func marker(_ position: IPoint, diameter: Int, shapeID: Int) {
+        let radius = diameter / 2
+        guard shapeID >= 0, shapeID < Self.markerCount else {
+            markerCircle(position, radius)
+            return
+        }
+        let pat = Self.markerPatterns[shapeID]
+        if pat & 0o001 != 0 {
+            moveTo(IPoint(position.x - radius, position.y - radius))
+            finishTo(IPoint(position.x + radius, position.y + radius))
+        }
+        if pat & 0o002 != 0 {
+            moveTo(IPoint(position.x + radius, position.y - radius))
+            finishTo(IPoint(position.x - radius, position.y + radius))
+        }
+        if pat & 0o004 != 0 {
+            moveTo(IPoint(position.x, position.y - radius))
+            finishTo(IPoint(position.x, position.y + radius))
+        }
+        if pat & 0o010 != 0 {
+            moveTo(IPoint(position.x - radius, position.y))
+            finishTo(IPoint(position.x + radius, position.y))
+        }
+        if pat & 0o020 != 0 { markerLozenge(position, radius) }
+        if pat & 0o040 != 0 { markerSquare(position, radius) }
+        if pat & 0o100 != 0 { markerCircle(position, radius) }
+    }
+
     // MARK: - Texts
+
+    /// PLOTTER::Text: a text of a page's frame or a drill map's legend (no board item's) in KiCad's stroke font, its
+    /// size's x below nothing where it is mirrored, each stroke's segment drawn with the pen set again
+    open func text(_ pos: IPoint, color: PlotColor, _ text: String, angle: EDAAngle, size: IPoint, hAlign: Int, vAlign: Int,
+                   penWidth aPenWidth: Int, italic: Bool, bold: Bool, _ data: PlotMetadata? = nil) {
+        setColor(color)
+        var penWidth = aPenWidth
+        if penWidth == 0 && bold { penWidth = KiMath.round(Double(min(size.x, size.y)) / 5.0) }
+        if penWidth < 0 { penWidth = -penWidth }
+        var attrs = StrokeFont.Attributes()
+        attrs.angle = angle
+        attrs.strokeWidth = penWidth
+        attrs.italic = italic
+        attrs.bold = bold
+        attrs.hAlign = hAlign
+        attrs.vAlign = vAlign
+        attrs.size = size
+        if attrs.size.x < 0 {
+            attrs.size.x = -attrs.size.x
+            attrs.mirrored = true
+        }
+        for s in StrokeFont.segments(StrokeFont.draw(Array(text.unicodeScalars), position: pos, attrs)) {
+            setCurrentLineWidth(penWidth)
+            moveTo(s.a)
+            lineTo(s.b)
+            penFinish()
+        }
+    }
 
     /// PLOTTER::PlotText: a line of text in KiCad's stroke font, each of its strokes' segments drawn by itself
     /// (CALLBACK_GAL's stroke callback)
-    func plotText(_ pos: IPoint, _ text: [Unicode.Scalar], _ attributes: StrokeFont.Attributes, _ data: PlotMetadata?) {
+    func plotText(_ pos: IPoint, _ text: [Unicode.Scalar], _ attributes: StrokeFont.Attributes, _ data: PlotMetadata?,
+                  color: PlotColor? = nil) {
         var attrs = attributes
         var penWidth = attrs.strokeWidth
+        if let color { setColor(color) }
         setCurrentLineWidth(penWidth, data)
         if penWidth == 0 && attrs.bold { penWidth = KiMath.round(Double(min(attrs.size.x, attrs.size.y)) / 5.0) }
         if penWidth < 0 { penWidth = -penWidth }
@@ -303,5 +405,20 @@ public struct PlotColor: Sendable, Equatable {
     public init(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) { (self.r, self.g, self.b, self.a) = (r, g, b, a) }
     public static let black = PlotColor(0, 0, 0)
     public static let white = PlotColor(1, 1, 1)
-    public static let lightGray = PlotColor(0.76, 0.76, 0.76)
+    /// LIGHTGRAY of KiCad's colours by name (194 of 255)
+    public static let lightGray = PlotColor(194.0 / 255.0, 194.0 / 255.0, 194.0 / 255.0)
+    /// COLOR4D::UNSPECIFIED: no colour
+    public static let unspecified = PlotColor(0, 0, 0, 0)
+
+    /// FromCSSRGBA
+    public static func css(_ r: Int, _ g: Int, _ b: Int, _ a: Double = 1) -> PlotColor {
+        PlotColor(Double(min(max(r, 0), 255)) / 255.0, Double(min(max(g, 0), 255)) / 255.0, Double(min(max(b, 0), 255)) / 255.0,
+                  min(max(a, 0), 1))
+    }
+
+    /// LegacyMix: two colours' reds, greens and blues or-ed
+    public func legacyMix(_ other: PlotColor) -> PlotColor {
+        func mix(_ a: Double, _ b: Double) -> Double { Double(UInt32(255.0 * a) | UInt32(255.0 * b)) / 255.0 }
+        return PlotColor(mix(r, other.r), mix(g, other.g), mix(b, other.b), (other.a + a) / 2)
+    }
 }

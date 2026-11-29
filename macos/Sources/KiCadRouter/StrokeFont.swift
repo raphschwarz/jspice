@@ -361,12 +361,14 @@ public enum StrokeFont {
         for c in text {
             if c == "\t" {
                 charCount = (charCount / tabWidth + 1) * tabWidth - 1
-                var newCursor = KiMath.cInt(Double(position.x + size.x * charCount) + Double(size.x) * spaceWidth)
-                while newCursor <= cursor.x {
+                // (in C's ints, which go round from the least to the greatest: with a size below nothing, as a
+                // mirrored text's is where an SVG file asks its width, the next column is only found that way)
+                var newCursor = Int32(truncatingIfNeeded: KiMath.cInt(Double(position.x + size.x * charCount) + Double(size.x) * spaceWidth))
+                while Int(newCursor) <= cursor.x {
                     charCount += tabWidth
-                    newCursor += size.x * tabWidth
+                    newCursor = newCursor &+ Int32(truncatingIfNeeded: size.x * tabWidth)
                 }
-                cursor.x = newCursor
+                cursor.x = Int(newCursor)
             } else if c == " " {
                 cursor.x += KiMath.round(glyphSize.x * spaceWidth)
             } else {
