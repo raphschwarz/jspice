@@ -191,6 +191,15 @@ struct CircuitCommands: Commands {
             Divider()
             Button("Export KiCad Netlist…") { editor?.exportKiCad() }
                 .disabled(editor == nil)
+            Button("Export KiCad Schematic…") { editor?.exportKiCadSchematic() }
+                .disabled(editor == nil)
+            Button("Export Schematic PDF…") { editor?.exportSchematicPDF() }
+                .disabled(editor == nil)
+            Divider()
+            Button("Check Schematic") { editor?.checkSchematic() }
+                .disabled(editor == nil)
+            Button("Title Block…") { editor?.schematicSheet = .titleBlock }
+                .disabled(editor == nil)
         }
         CommandGroup(after: .pasteboard) {
             // (on the board, KiCad's Duplicate: PCBClipboard.swift)

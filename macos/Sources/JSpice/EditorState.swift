@@ -33,6 +33,9 @@ final class EditorState: ObservableObject {
     /// The blocks saved in the block library, read again when one is saved
     @Published private(set) var libraryBlocks: [BlockDefinition] = BlockLibrary.all()
     @Published var selection: Set<UUID> = []
+    /// The schematic's rules check, last run (SchematicExport.swift), and the schematic sheet shown
+    @Published var schematicCheck: SchematicCheck?
+    @Published var schematicSheet: SchematicSheet?
     @Published var hovered: UUID?
     @Published var zoom: CGFloat = 1.25
     @Published var pan = CGPoint(x: 120, y: 120)

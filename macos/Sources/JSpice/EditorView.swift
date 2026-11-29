@@ -63,6 +63,12 @@ struct EditorView: View {
         }
         .sheet(isPresented: $editor.showShortcuts) { ShortcutsSheet(editor: editor) }
         .sheet(isPresented: $editor.showNewPart) { NewPartSheet(editor: editor, catalog: PartCatalog.shared) }
+        .sheet(item: $editor.schematicSheet) { sheet in
+            switch sheet {
+            case .check: SchematicCheckSheet(editor: editor)
+            case .titleBlock: TitleBlockSheet(editor: editor)
+            }
+        }
         .focusedSceneObject(editor)
         .onAppear {
             editor.undoManager = undoManager
