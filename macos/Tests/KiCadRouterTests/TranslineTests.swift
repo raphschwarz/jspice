@@ -12,12 +12,19 @@ import KiCadKit
 /// Fixtures/kicad-transline.json has 60 cases of each kind; KICAD_TRANSLINE_REFERENCE names another such file, a
 /// larger one say (CI's has 2000 of each).
 ///
-/// The bits are the same where the arithmetic and the math library are the same as the reference's: on Linux, where
-/// both are glibc's. Elsewhere (macOS's libm) pow, exp, log and the hyperbolic functions may differ in their last
-/// bit, so there each number may be off by `Self.elsewhere` of itself.
+/// The bits are the same where the arithmetic and the math library are the reference's: on Linux, where both are
+/// glibc's, and where CI builds KiCad's code. Elsewhere (macOS's libm) pow, exp, log and the hyperbolic functions may
+/// differ in their last bit, which a synthesis' rounds of Newton's method can carry anywhere (one round more or
+/// fewer), so the two comparisons are made on Linux only.
 final class TranslineTests: XCTestCase {
-    /// How far off a number may be, as a fraction of itself, where the math library is not the reference's
-    static let elsewhere = 1e-9
+    /// Whether the math library is the reference's (glibc)
+    static var sameMathLibrary: Bool {
+        #if os(Linux)
+        return true
+        #else
+        return false
+        #endif
+    }
 
     static func reference() throws -> [[String: Any]] {
         let url = ProcessInfo.processInfo.environment["KICAD_TRANSLINE_REFERENCE"].map(URL.init(fileURLWithPath:))
@@ -32,16 +39,9 @@ final class TranslineTests: XCTestCase {
 
     static let parameters = Dictionary(uniqueKeysWithValues: TranslineParameter.allCases.map { ("\($0)", $0) })
 
-    /// Whether the port's number is KiCad's: the same bits (or both no number); elsewhere than on Linux, within
-    /// `elsewhere` of it
+    /// Whether the port's number is KiCad's: the same bits (or both no number)
     static func same(_ ours: Double, _ theirs: Double) -> Bool {
-        if ours.bitPattern == theirs.bitPattern || (ours.isNaN && theirs.isNaN) { return true }
-        #if os(Linux)
-        return false
-        #else
-        if ours == theirs { return true }
-        return abs(ours - theirs) <= elsewhere * max(abs(ours), abs(theirs))
-        #endif
+        ours.bitPattern == theirs.bitPattern || (ours.isNaN && theirs.isNaN)
     }
 
     /// How far a number is off, as a fraction of KiCad's
@@ -52,6 +52,7 @@ final class TranslineTests: XCTestCase {
     }
 
     func testLinesAsThePCBCalculatorRunsThem() throws {
+        try XCTSkipUnless(Self.sameMathLibrary, "KiCad's numbers are compared bit for bit where the math library is the reference's, on Linux")
         var checked = 0, numbers = 0, hangs = 0
         var worst = 0.0
         var byKind: [String: Int] = [:]
@@ -104,6 +105,7 @@ final class TranslineTests: XCTestCase {
     }
 
     func testWidthsAsTheTuningProfilesPageWorksThemOut() throws {
+        try XCTSkipUnless(Self.sameMathLibrary, "KiCad's numbers are compared bit for bit where the math library is the reference's, on Linux")
         var checked = 0, numbers = 0, hangs = 0
         var worst = 0.0
         var byKind: [String: Int] = [:]
