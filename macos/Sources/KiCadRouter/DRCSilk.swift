@@ -270,9 +270,15 @@ extension BoardDRC {
         return (box, center)
     }
 
-    /// A text or a field: its strokes (nil for one the port does not make, and for one with no layer)
+    /// A text or a field: its strokes (nil for one the port does not make, and for one with no layer). A text KiCad
+    /// has and the port does not make (a knockout text, one in another font, variables or expressions it cannot
+    /// resolve), hidden or not, is named in `unsupported`: KiCad's DRC checks it all the same (a disallow rule's)
     func silkText(_ node: SExpr, footprint fp: SExpr?, index: Int?, kind: BoardItem.Kind) -> BoardItem? {
-        guard let layer = node.value("layer"), let t = BoardWorld.textStrokes(node, footprint: fp) else { return nil }
+        guard let layer = node.value("layer") else { return nil }
+        guard let t = BoardWorld.textStrokes(node, footprint: fp, unsupported: { reason in
+            let notMade = ["a knockout text", "a text in font", "variable ", "an expression", "an escaped variable"]
+            if notMade.contains(where: { reason.hasPrefix($0) }) { ruleState.board.unsupported.insert("texts the DRC does not make: " + reason) }
+        }) else { return nil }
         let item = BoardItem(kind: kind, uuid: node.value("uuid") ?? "")
         item.footprint = index
         item.layers = [layer]
