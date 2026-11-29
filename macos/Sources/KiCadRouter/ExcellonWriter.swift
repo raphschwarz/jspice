@@ -346,4 +346,16 @@ extension BoardFabrication {
         writer.timeZone = timeZone
         return writer.files(board)
     }
+
+    /// The board's drill maps as `kicad-cli pcb export drill --generate-map --map-format pdf|svg` writes them with the
+    /// options of `drill` (a map for each drill file: NAME-PTH-drl_map.pdf…)
+    public func drillMaps(_ board: PlotBoard, separate: Bool = true, format: ExcellonWriter.MapFormat = .pdf,
+                          compressed: Bool = true) -> [(name: String, data: Data)] {
+        var writer = ExcellonWriter()
+        writer.mergePTHNPTH = !separate
+        writer.version = version
+        writer.date = date
+        writer.timeZone = timeZone
+        return writer.mapFiles(board, format: format, compressed: compressed)
+    }
 }
