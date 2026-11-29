@@ -268,7 +268,7 @@ public final class CircuitSession {
              ], required: ["part", "start", "stop", "step", "probes"]),
              run: { session, arguments in try session.dcSweep(arguments) }),
         Tool(name: "noise",
-             description: "Noise analysis, as SPICE's .noise: the circuit settles from rest (its input source held still), is linearised, and every resistor's thermal noise (4kT/R), junction's shot noise (2qI), field-effect transistor's channel noise, tube's and op-amp's input noise (TL072 18 nV/√Hz, NE5532 5, LM358 40) is carried to the output. Returns the output's noise density at each frequency, the same referred to the input source (divided by the gain from it), the total RMS noise over the band, and the parts it comes from, loudest first. No flicker (1/f) noise.",
+             description: "Noise analysis, as SPICE's .noise: the circuit settles from rest (its input source held still), is linearised, and every resistor's thermal noise (4kT/R), junction's shot noise (2qI), field-effect transistor's channel noise, tube's and op-amp's input noise (TL072 18 nV/√Hz, NE5532 5, LM358 40) is carried to the output, with the flicker (1/f) noise of the diodes and transistors whose models give it (kf and af, as SPICE's KF and AF). Returns the output's noise density at each frequency, the same referred to the input source (divided by the gain from it), the total RMS noise over the band, and the parts it comes from, loudest first.",
              inputSchema: schema([
                 "output": string("Probe for the output: \"V(net)\", \"V(part)\" or \"V(part.terminal)\""),
                 "source": string("The input source, for input-referred noise (default: the circuit's signal source)"),

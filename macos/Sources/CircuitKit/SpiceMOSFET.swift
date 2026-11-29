@@ -9,7 +9,7 @@ import Foundation
 /// JSpice's MOSFETs have three terminals: the bulk is tied to the source, as a discrete MOSFET's is, which gives it the
 /// body diode from source to drain. A drawn MOSFET is set by its threshold and its beta (KP W / L); a card's process
 /// parameters (TOX, NSUB, U0, LD, CJ, JS…) are worked out into these with the transistor's W, L and areas when it is read.
-/// Not modelled: the sidewall junctions, and flicker noise.
+/// Not modelled: the sidewall junctions.
 final class SpiceMOSFET {
     // (a class: the model is read at every Newton-Raphson iteration, and copying its values each time cost more than
     // what they give; it is never changed once made)
@@ -31,6 +31,14 @@ final class SpiceMOSFET {
     var vt = Simulator.thermalVoltage
     /// The bulk junction voltage above which SPICE limits Newton-Raphson's steps
     var critical = 0.0
+
+    /// What flicker noise KF |Id|^AF / f is over (mos1noi.c): the gate's width times its effective length times the
+    /// square of the oxide's capacitance per area. JSpice keeps the gate's whole capacitance (`cox`, a card's for a
+    /// transistor of 1 m by 1 m), whose square that is; a card without TOX is taken to have 100 nm of oxide.
+    var flickerScale: Double {
+        let perArea = cox > 0 ? cox : 3.9 * 8.854214871e-12 / 1e-7
+        return perArea * perArea
+    }
 
     var hasDrainNode: Bool { rd > 0 }
     var hasSourceNode: Bool { rs > 0 }
@@ -277,6 +285,9 @@ final class SpiceMOSFET {
         params["cgs"] = (spice["CGSO"] ?? 0) * w
         params["cgd"] = (spice["CGDO"] ?? 0) * w
         params["cgb"] = (spice["CGBO"] ?? 0) * effectiveLength
+        // flicker noise is over W Leff Cox² (Cox per area): for the gate's whole capacitance, KF times W Leff over its
+        // square; without TOX (a 100 nm oxide per area, whatever the size), KF over W Leff
+        if let kf = spice["KF"] { params["kf"] = oxide > 0 ? kf * w * effectiveLength : kf / (w * effectiveLength) }
         // the bulk junctions from their areas, when the card gives them per area
         if spice["CBD"] == nil, let cj = spice["CJ"] { params["cbd"] = cj * ad }
         if spice["CBS"] == nil, let cj = spice["CJ"] { params["cbs"] = cj * sourceArea }

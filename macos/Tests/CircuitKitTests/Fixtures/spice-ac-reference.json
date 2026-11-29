@@ -3888,6 +3888,1011 @@
      }
     }
    ]
+  },
+  {
+   "id": "diode-flicker",
+   "note": "the test diode card with flicker noise (KF, AF 1.3) carrying 0.4 mA: 1/f below its corner",
+   "source": "V1",
+   "settle": 0.001,
+   "part": "R1",
+   "terminal": "b",
+   "frequencies": [
+    10.0,
+    15.8489319,
+    25.1188643,
+    39.8107171,
+    63.0957344,
+    100.0,
+    158.489319,
+    251.188643,
+    398.107171,
+    630.957344,
+    1000.0,
+    1584.89319,
+    2511.88643,
+    3981.07171,
+    6309.57344,
+    10000.0,
+    15848.9319,
+    25118.8643,
+    39810.7171,
+    63095.7344,
+    100000.0,
+    158489.319,
+    251188.643,
+    398107.171,
+    630957.344,
+    1000000.0
+   ],
+   "density": [
+    4.16011049e-08,
+    3.30555685e-08,
+    2.6270356e-08,
+    2.08841247e-08,
+    1.66100272e-08,
+    1.32204303e-08,
+    1.05347826e-08,
+    8.40997882e-09,
+    6.73270003e-09,
+    5.41330615e-09,
+    4.3809315e-09,
+    3.57948985e-09,
+    2.96434775e-09,
+    2.49950158e-09,
+    2.15521958e-09,
+    1.90626312e-09,
+    1.73085457e-09,
+    1.61037823e-09,
+    1.52948748e-09,
+    1.4761692e-09,
+    1.44151154e-09,
+    1.41920424e-09,
+    1.40493607e-09,
+    1.39583082e-09,
+    1.38998579e-09,
+    1.3861111e-09
+   ],
+   "parts": [
+    {
+     "kind": "acVoltage",
+     "name": "V1",
+     "params": {
+      "amplitude": 1,
+      "offset": 5,
+      "frequency": 1000
+     },
+     "connections": {
+      "plus": "in",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "R1",
+     "params": {
+      "resistance": 10000
+     },
+     "connections": {
+      "a": "in",
+      "b": "a"
+     }
+    },
+    {
+     "kind": "diode",
+     "name": "D1",
+     "params": {
+      "saturationCurrent": 4e-09,
+      "emission": 1.9,
+      "rs": 0.6,
+      "cj0": 4e-12,
+      "vj": 0.7,
+      "m": 0.4,
+      "fc": 0.6,
+      "tt": 3e-09,
+      "bv": 80,
+      "ibv": 1e-06,
+      "ikf": 0.05,
+      "xti": 3.2,
+      "eg": 1.11,
+      "kf": 3e-14,
+      "af": 1.3
+     },
+     "connections": {
+      "anode": "a",
+      "cathode": "GND"
+     }
+    }
+   ]
+  },
+  {
+   "id": "gp-common-emitter-flicker",
+   "note": "the common-emitter amplifier with the Gummel-Poon card and flicker noise of its base current (KF, AF 1.2)",
+   "source": "VIN",
+   "settle": 0.3,
+   "part": "RC",
+   "terminal": "b",
+   "frequencies": [
+    10.0,
+    15.8489319,
+    25.1188643,
+    39.8107171,
+    63.0957344,
+    100.0,
+    158.489319,
+    251.188643,
+    398.107171,
+    630.957344,
+    1000.0,
+    1584.89319,
+    2511.88643,
+    3981.07171,
+    6309.57344,
+    10000.0,
+    15848.9319,
+    25118.8643,
+    39810.7171,
+    63095.7344,
+    100000.0,
+    158489.319,
+    251188.643,
+    398107.171,
+    630957.344,
+    1000000.0
+   ],
+   "density": [
+    1.90199641e-06,
+    1.56358414e-06,
+    1.2897231e-06,
+    1.05389682e-06,
+    8.5033263e-07,
+    6.79588687e-07,
+    5.38910021e-07,
+    4.230587e-07,
+    3.27846099e-07,
+    2.54636909e-07,
+    2.10258566e-07,
+    1.93169467e-07,
+    1.89794989e-07,
+    1.89976461e-07,
+    1.90447796e-07,
+    1.9069698e-07,
+    1.90783694e-07,
+    1.90797094e-07,
+    1.90785012e-07,
+    1.90766169e-07,
+    1.90743957e-07,
+    1.90711571e-07,
+    1.9064814e-07,
+    1.90501588e-07,
+    1.90143295e-07,
+    1.89257537e-07
+   ],
+   "parts": [
+    {
+     "kind": "dcVoltage",
+     "name": "VCC",
+     "params": {
+      "voltage": 12
+     },
+     "connections": {
+      "plus": "vcc",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RB1",
+     "params": {
+      "resistance": 47000
+     },
+     "connections": {
+      "a": "vcc",
+      "b": "base"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RB2",
+     "params": {
+      "resistance": 10000
+     },
+     "connections": {
+      "a": "base",
+      "b": "GND"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RC",
+     "params": {
+      "resistance": 4700
+     },
+     "connections": {
+      "a": "vcc",
+      "b": "col"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RE",
+     "params": {
+      "resistance": 1000
+     },
+     "connections": {
+      "a": "emi",
+      "b": "GND"
+     }
+    },
+    {
+     "kind": "capacitor",
+     "name": "CE",
+     "params": {
+      "capacitance": 1e-05
+     },
+     "connections": {
+      "a": "emi",
+      "b": "GND"
+     }
+    },
+    {
+     "kind": "npn",
+     "name": "Q1",
+     "params": {
+      "saturationCurrent": 1.8e-14,
+      "beta": 250,
+      "nf": 1.005,
+      "vaf": 60,
+      "ikf": 0.08,
+      "ise": 5e-15,
+      "ne": 1.6,
+      "br": 6,
+      "nr": 1.01,
+      "var": 25,
+      "ikr": 0.05,
+      "isc": 4e-14,
+      "nc": 1.3,
+      "rb": 40,
+      "irb": 0.0001,
+      "rbm": 8,
+      "re": 0.8,
+      "rc": 1.5,
+      "cje": 1.2e-11,
+      "vje": 0.65,
+      "mje": 0.35,
+      "tf": 4e-10,
+      "xtf": 20,
+      "vtf": 3,
+      "itf": 0.5,
+      "cjc": 4e-12,
+      "vjc": 0.45,
+      "mjc": 0.3,
+      "xcjc": 0.6,
+      "tr": 5e-08,
+      "fc": 0.8,
+      "xtb": 1.5,
+      "kf": 4e-14,
+      "af": 1.2
+     },
+     "connections": {
+      "base": "base",
+      "collector": "col",
+      "emitter": "emi"
+     }
+    },
+    {
+     "kind": "acVoltage",
+     "name": "VIN",
+     "params": {
+      "amplitude": 0.05,
+      "frequency": 1000
+     },
+     "connections": {
+      "plus": "sig",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "capacitor",
+     "name": "CIN",
+     "params": {
+      "capacitance": 1e-06
+     },
+     "connections": {
+      "a": "sig",
+      "b": "base"
+     }
+    }
+   ]
+  },
+  {
+   "id": "gp-pnp-flicker-hot",
+   "note": "a PNP stage (test card, KF, AF 1) at 70 \u00b0C",
+   "source": "VIN",
+   "settle": 0.3,
+   "part": "RC",
+   "terminal": "b",
+   "frequencies": [
+    10.0,
+    15.8489319,
+    25.1188643,
+    39.8107171,
+    63.0957344,
+    100.0,
+    158.489319,
+    251.188643,
+    398.107171,
+    630.957344,
+    1000.0,
+    1584.89319,
+    2511.88643,
+    3981.07171,
+    6309.57344,
+    10000.0,
+    15848.9319,
+    25118.8643,
+    39810.7171,
+    63095.7344,
+    100000.0,
+    158489.319,
+    251188.643,
+    398107.171,
+    630957.344,
+    1000000.0
+   ],
+   "density": [
+    9.28444108e-06,
+    6.48816857e-06,
+    4.12969125e-06,
+    2.40565762e-06,
+    1.33733634e-06,
+    7.50764809e-07,
+    4.49350083e-07,
+    2.96007346e-07,
+    2.12855323e-07,
+    1.61926685e-07,
+    1.26893832e-07,
+    1.0100992e-07,
+    8.12593102e-08,
+    6.60485698e-08,
+    5.43727413e-08,
+    4.55105527e-08,
+    3.88997397e-08,
+    3.40767634e-08,
+    3.06460267e-08,
+    2.82679074e-08,
+    2.66580631e-08,
+    2.55891302e-08,
+    2.48882121e-08,
+    2.44284623e-08,
+    2.41159799e-08,
+    2.38721618e-08
+   ],
+   "parts": [
+    {
+     "kind": "dcVoltage",
+     "name": "VCC",
+     "params": {
+      "voltage": 12
+     },
+     "connections": {
+      "plus": "GND",
+      "minus": "vee"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RB1",
+     "params": {
+      "resistance": 47000
+     },
+     "connections": {
+      "a": "vee",
+      "b": "base"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RB2",
+     "params": {
+      "resistance": 10000
+     },
+     "connections": {
+      "a": "base",
+      "b": "GND"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RC",
+     "params": {
+      "resistance": 4700
+     },
+     "connections": {
+      "a": "vee",
+      "b": "col"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RE",
+     "params": {
+      "resistance": 1000
+     },
+     "connections": {
+      "a": "emi",
+      "b": "GND"
+     }
+    },
+    {
+     "kind": "pnp",
+     "name": "Q1",
+     "params": {
+      "saturationCurrent": 4e-14,
+      "beta": 180,
+      "vaf": 35,
+      "ikf": 0.06,
+      "ise": 2e-14,
+      "ne": 1.7,
+      "br": 4,
+      "var": 15,
+      "isc": 1e-13,
+      "nc": 1.4,
+      "rb": 60,
+      "irb": 0.0002,
+      "rbm": 15,
+      "re": 1.2,
+      "rc": 2.5,
+      "cje": 1.5e-11,
+      "vje": 0.7,
+      "mje": 0.37,
+      "tf": 6e-10,
+      "xtf": 10,
+      "vtf": 4,
+      "itf": 0.3,
+      "cjc": 6e-12,
+      "vjc": 0.5,
+      "mjc": 0.33,
+      "xcjc": 0.5,
+      "tr": 8e-08,
+      "fc": 0.7,
+      "xtb": 1.7,
+      "kf": 1e-13,
+      "af": 1
+     },
+     "connections": {
+      "base": "base",
+      "collector": "col",
+      "emitter": "emi"
+     }
+    },
+    {
+     "kind": "acVoltage",
+     "name": "VIN",
+     "params": {
+      "amplitude": 0.05,
+      "frequency": 1000
+     },
+     "connections": {
+      "plus": "sig",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "capacitor",
+     "name": "CIN",
+     "params": {
+      "capacitance": 1e-06
+     },
+     "connections": {
+      "a": "sig",
+      "b": "base"
+     }
+    }
+   ],
+   "temperature": 70
+  },
+  {
+   "id": "jfet-flicker",
+   "note": "the test JFET card with flicker noise of its drain current (KF, AF 1.1)",
+   "source": "VG",
+   "settle": 0.001,
+   "part": "RD",
+   "terminal": "b",
+   "frequencies": [
+    10.0,
+    15.8489319,
+    25.1188643,
+    39.8107171,
+    63.0957344,
+    100.0,
+    158.489319,
+    251.188643,
+    398.107171,
+    630.957344,
+    1000.0,
+    1584.89319,
+    2511.88643,
+    3981.07171,
+    6309.57344,
+    10000.0,
+    15848.9319,
+    25118.8643,
+    39810.7171,
+    63095.7344,
+    100000.0,
+    158489.319,
+    251188.643,
+    398107.171,
+    630957.344,
+    1000000.0
+   ],
+   "density": [
+    3.35618675e-07,
+    2.66756582e-07,
+    2.12100084e-07,
+    1.68738358e-07,
+    1.34361907e-07,
+    1.07139419e-07,
+    8.56199334e-08,
+    6.8655008e-08,
+    5.5336506e-08,
+    4.49463879e-08,
+    3.69154585e-08,
+    3.07886809e-08,
+    2.61957359e-08,
+    2.2827143e-08,
+    2.04177214e-08,
+    1.8738748e-08,
+    1.75971547e-08,
+    1.68370787e-08,
+    1.63393206e-08,
+    1.60172989e-08,
+    1.58107413e-08,
+    1.56790087e-08,
+    1.55953099e-08,
+    1.5542246e-08,
+    1.55086173e-08,
+    1.54872251e-08
+   ],
+   "parts": [
+    {
+     "kind": "dcVoltage",
+     "name": "VDD",
+     "params": {
+      "voltage": 12
+     },
+     "connections": {
+      "plus": "vdd",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "acVoltage",
+     "name": "VG",
+     "params": {
+      "amplitude": 0.1,
+      "offset": -0.6,
+      "frequency": 1000
+     },
+     "connections": {
+      "plus": "gate",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RD",
+     "params": {
+      "resistance": 2200
+     },
+     "connections": {
+      "a": "vdd",
+      "b": "drain"
+     }
+    },
+    {
+     "kind": "njfet",
+     "name": "J1",
+     "params": {
+      "pinchOff": -1.8,
+      "idss": 0.006,
+      "lambda": 0.02,
+      "b": 0.85,
+      "rd": 15,
+      "rs": 8,
+      "saturationCurrent": 2e-13,
+      "cgs": 4e-12,
+      "cgd": 1.5e-12,
+      "pb": 0.8,
+      "fc": 0.6,
+      "tcv": 0.0025,
+      "bex": -1.5,
+      "xti": 3,
+      "kf": 2e-16,
+      "af": 1.1
+     },
+     "connections": {
+      "gate": "gate",
+      "drain": "drain",
+      "source": "GND"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nmos-flicker",
+   "note": "the test NMOS card (with its gate oxide) and flicker noise of its drain current (KF, AF 1.1), over the square of its gate capacitance",
+   "source": "VG",
+   "settle": 0.001,
+   "part": "RD",
+   "terminal": "b",
+   "frequencies": [
+    10.0,
+    15.8489319,
+    25.1188643,
+    39.8107171,
+    63.0957344,
+    100.0,
+    158.489319,
+    251.188643,
+    398.107171,
+    630.957344,
+    1000.0,
+    1584.89319,
+    2511.88643,
+    3981.07171,
+    6309.57344,
+    10000.0,
+    15848.9319,
+    25118.8643,
+    39810.7171,
+    63095.7344,
+    100000.0,
+    158489.319,
+    251188.643,
+    398107.171,
+    630957.344,
+    1000000.0
+   ],
+   "density": [
+    8.44452107e-09,
+    6.70894431e-09,
+    5.33064293e-09,
+    4.23621701e-09,
+    3.36738366e-09,
+    2.67787289e-09,
+    2.13096292e-09,
+    1.6975232e-09,
+    1.35446044e-09,
+    1.08348368e-09,
+    8.70120644e-10,
+    7.02929521e-10,
+    5.72859595e-10,
+    4.72721821e-10,
+    3.96740849e-10,
+    3.40177316e-10,
+    2.9903278e-10,
+    2.69863713e-10,
+    2.4971224e-10,
+    2.36114249e-10,
+    2.27115969e-10,
+    2.21250195e-10,
+    2.17467692e-10,
+    2.15046719e-10,
+    2.13504702e-10,
+    2.1252509e-10
+   ],
+   "parts": [
+    {
+     "kind": "dcVoltage",
+     "name": "VDD",
+     "params": {
+      "voltage": 12
+     },
+     "connections": {
+      "plus": "vdd",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "acVoltage",
+     "name": "VG",
+     "params": {
+      "amplitude": 0.1,
+      "offset": 3,
+      "frequency": 1000
+     },
+     "connections": {
+      "plus": "gate",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RD",
+     "params": {
+      "resistance": 1000
+     },
+     "connections": {
+      "a": "vdd",
+      "b": "drain"
+     }
+    },
+    {
+     "kind": "nmos",
+     "name": "M1",
+     "params": {
+      "threshold": 2.1,
+      "beta": 0.12,
+      "lambda": 0.015,
+      "rd": 0.8,
+      "rs": 0.5,
+      "saturationCurrent": 2e-14,
+      "cbd": 4e-11,
+      "cbs": 2e-11,
+      "pb": 0.75,
+      "mj": 0.45,
+      "fc": 0.5,
+      "cgs": 3e-11,
+      "cgd": 8e-12,
+      "cgb": 2e-12,
+      "cox": 6e-11,
+      "gamma": 0.4,
+      "phi": 0.65,
+      "kf": 3e-36,
+      "af": 1.1
+     },
+     "connections": {
+      "gate": "gate",
+      "drain": "drain",
+      "source": "GND"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nmos-flicker-no-oxide",
+   "note": "an NMOS at JSpice's defaults (no gate oxide given: ngspice takes 100 nm) with flicker noise (KF, AF 1)",
+   "source": "VG",
+   "settle": 0.001,
+   "part": "RD",
+   "terminal": "b",
+   "frequencies": [
+    10.0,
+    15.8489319,
+    25.1188643,
+    39.8107171,
+    63.0957344,
+    100.0,
+    158.489319,
+    251.188643,
+    398.107171,
+    630.957344,
+    1000.0,
+    1584.89319,
+    2511.88643,
+    3981.07171,
+    6309.57344,
+    10000.0,
+    15848.9319,
+    25118.8643,
+    39810.7171,
+    63095.7344,
+    100000.0,
+    158489.319,
+    251188.643,
+    398107.171,
+    630957.344,
+    1000000.0
+   ],
+   "density": [
+    6.29139711e-09,
+    5.00617992e-09,
+    3.98753527e-09,
+    3.18119239e-09,
+    2.54416313e-09,
+    2.0424315e-09,
+    1.64910352e-09,
+    1.3429082e-09,
+    1.10695852e-09,
+    9.27704305e-10,
+    7.94047428e-10,
+    6.96644038e-10,
+    6.27454315e-10,
+    5.79563967e-10,
+    5.47194848e-10,
+    5.25746903e-10,
+    5.1175186e-10,
+    5.02721161e-10,
+    4.96938742e-10,
+    4.93255405e-10,
+    4.90917157e-10,
+    4.89436074e-10,
+    4.88499264e-10,
+    4.87907251e-10,
+    4.87533346e-10,
+    4.87297281e-10
+   ],
+   "parts": [
+    {
+     "kind": "dcVoltage",
+     "name": "VDD",
+     "params": {
+      "voltage": 12
+     },
+     "connections": {
+      "plus": "vdd",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "acVoltage",
+     "name": "VG",
+     "params": {
+      "amplitude": 0.1,
+      "offset": 3,
+      "frequency": 1000
+     },
+     "connections": {
+      "plus": "gate",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RD",
+     "params": {
+      "resistance": 1000
+     },
+     "connections": {
+      "a": "vdd",
+      "b": "drain"
+     }
+    },
+    {
+     "kind": "nmos",
+     "name": "M1",
+     "params": {
+      "kf": 2e-24,
+      "af": 1
+     },
+     "connections": {
+      "gate": "gate",
+      "drain": "drain",
+      "source": "GND"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pmos-flicker-hot",
+   "note": "the test PMOS card with flicker noise (KF, AF 0.9) at 70 \u00b0C",
+   "source": "VG",
+   "settle": 0.001,
+   "part": "RD",
+   "terminal": "b",
+   "frequencies": [
+    10.0,
+    15.8489319,
+    25.1188643,
+    39.8107171,
+    63.0957344,
+    100.0,
+    158.489319,
+    251.188643,
+    398.107171,
+    630.957344,
+    1000.0,
+    1584.89319,
+    2511.88643,
+    3981.07171,
+    6309.57344,
+    10000.0,
+    15848.9319,
+    25118.8643,
+    39810.7171,
+    63095.7344,
+    100000.0,
+    158489.319,
+    251188.643,
+    398107.171,
+    630957.344,
+    1000000.0
+   ],
+   "density": [
+    2.29740789e-09,
+    1.8318904e-09,
+    1.46388456e-09,
+    1.17375137e-09,
+    9.45961026e-10,
+    7.6823466e-10,
+    6.30839469e-10,
+    5.25996191e-10,
+    4.47376151e-10,
+    3.89692723e-10,
+    3.48417337e-10,
+    3.19643607e-10,
+    3.00072309e-10,
+    2.87037861e-10,
+    2.7849997e-10,
+    2.72975558e-10,
+    2.69431613e-10,
+    2.67171346e-10,
+    2.65735315e-10,
+    2.6482522e-10,
+    2.64249338e-10,
+    2.63885239e-10,
+    2.6365501e-10,
+    2.63509041e-10,
+    2.63415391e-10,
+    2.63352496e-10
+   ],
+   "parts": [
+    {
+     "kind": "dcVoltage",
+     "name": "VDD",
+     "params": {
+      "voltage": -12
+     },
+     "connections": {
+      "plus": "vdd",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "acVoltage",
+     "name": "VG",
+     "params": {
+      "amplitude": 0.1,
+      "offset": -3,
+      "frequency": 1000
+     },
+     "connections": {
+      "plus": "gate",
+      "minus": "GND"
+     }
+    },
+    {
+     "kind": "resistor",
+     "name": "RD",
+     "params": {
+      "resistance": 1000
+     },
+     "connections": {
+      "a": "vdd",
+      "b": "drain"
+     }
+    },
+    {
+     "kind": "pmos",
+     "name": "M1",
+     "params": {
+      "threshold": 1.8,
+      "beta": 0.08,
+      "lambda": 0.02,
+      "rd": 1.2,
+      "rs": 0.8,
+      "saturationCurrent": 5e-14,
+      "cbd": 6e-11,
+      "cbs": 3e-11,
+      "pb": 0.8,
+      "mj": 0.5,
+      "cgs": 4e-11,
+      "cgd": 1.2e-11,
+      "cox": 8e-11,
+      "gamma": 0.3,
+      "phi": 0.6,
+      "kf": 1e-37,
+      "af": 0.9
+     },
+     "connections": {
+      "gate": "gate",
+      "drain": "drain",
+      "source": "GND"
+     }
+    }
+   ],
+   "temperature": 70
   }
  ]
 }

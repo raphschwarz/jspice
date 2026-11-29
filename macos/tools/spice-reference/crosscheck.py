@@ -141,7 +141,7 @@ def diode_card(p, kind):
     words = []
     for name, key in [('IS', 'saturationCurrent'), ('N', 'emission'), ('RS', 'rs'), ('CJO', 'cj0'), ('VJ', 'vj'), ('M', 'm'),
                       ('FC', 'fc'), ('TT', 'tt'), ('BV', 'breakdown' if kind == 'zener' else 'bv'), ('IBV', 'ibv'),
-                      ('NBV', 'nbv'), ('IKF', 'ikf'), ('IKR', 'ikr'), ('EG', 'eg'), ('XTI', 'xti')]:
+                      ('NBV', 'nbv'), ('IKF', 'ikf'), ('IKR', 'ikr'), ('EG', 'eg'), ('XTI', 'xti'), ('KF', 'kf'), ('AF', 'af')]:
         value = param(p, key)
         if name == 'IS' and kind == 'led' and value <= 0:
             value = 0.01 / math.exp(LED_FORWARD[int(param(p, 'color'))] / (param(p, 'emission') * VT))
@@ -158,7 +158,8 @@ def jfet_card(p):
     beta = max(param(p, 'idss'), 1e-12) / (vto * vto * (b - b_factor * vto))
     words = ['VTO=%.12g' % vto, 'BETA=%.12g' % beta]
     for name, key in [('LAMBDA', 'lambda'), ('B', 'b'), ('RD', 'rd'), ('RS', 'rs'), ('IS', 'saturationCurrent'), ('CGS', 'cgs'),
-                      ('CGD', 'cgd'), ('PB', 'pb'), ('FC', 'fc'), ('TCV', 'tcv'), ('XTI', 'xti'), ('EG', 'eg')]:
+                      ('CGD', 'cgd'), ('PB', 'pb'), ('FC', 'fc'), ('TCV', 'tcv'), ('XTI', 'xti'), ('EG', 'eg'), ('KF', 'kf'),
+                      ('AF', 'af')]:
         words.append('%s=%.12g' % (name, param(p, key)))
     if param(p, 'betatce') != 0:
         words.append('BETATCE=%.12g' % param(p, 'betatce'))
@@ -173,7 +174,7 @@ def mosfet_card(p, kind):
     words = ['LEVEL=1', 'VTO=%.12g' % (t * param(p, 'threshold')), 'KP=%.12g' % param(p, 'beta')]
     for name, key in [('LAMBDA', 'lambda'), ('GAMMA', 'gamma'), ('PHI', 'phi'), ('RD', 'rd'), ('RS', 'rs'),
                       ('IS', 'saturationCurrent'), ('CBD', 'cbd'), ('CBS', 'cbs'), ('PB', 'pb'), ('MJ', 'mj'), ('FC', 'fc'),
-                      ('CGSO', 'cgs'), ('CGDO', 'cgd'), ('CGBO', 'cgb')]:
+                      ('CGSO', 'cgs'), ('CGDO', 'cgd'), ('CGBO', 'cgb'), ('KF', 'kf'), ('AF', 'af')]:
         words.append('%s=%.12g' % (name, param(p, key)))
     if param(p, 'cox') > 0:
         words.append('TOX=%.12g' % (3.9 * 8.854214871e-12 / param(p, 'cox')))
@@ -676,8 +677,17 @@ def run_ngspice_ac(parts, source, probes, fstart, fstop, per_decade):
     values = {x: [(row[3 * i + 1], row[3 * i + 2]) for row in rows] for i, x in enumerate(probes)}
     return frequencies, values
 
-# Noise: ngspice's .noise at an output, with each part's thermal and shot noise (no flicker noise), around the same
-# operating point
+# Noise: ngspice's .noise at an output, with each part's thermal and shot noise, and the flicker (1/f) noise of the
+# parts whose cards give KF and AF, around the same operating point
+def mos_stage(kind, **card):
+    """A common-source stage for noise: the gate biased by the source VG, 1 kΩ in the drain"""
+    sign = -1 if kind == 'pmos' else 1
+    return [
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=12 * sign),
+        P('acVoltage', 'VG', dict(plus='gate', minus='GND'), amplitude=0.1, offset=3 * sign, frequency=1000),
+        P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=1000),
+        P(kind, 'M1', dict(gate='gate', drain='drain', source='GND'), **card)]
+
 NOISE_CASES = [
     dict(id='divider-noise', note='two 1 kΩ resistors and 1 nF: 4kT · 500 Ω, rolling off at 318 kHz', source='V1', settle=0.001,
          output='out', parts=[
@@ -695,10 +705,41 @@ NOISE_CASES = [
         P('acVoltage', 'V1', dict(plus='in', minus='GND'), amplitude=1, offset=5, frequency=1000),
         P('resistor', 'R1', dict(a='in', b='a'), resistance=10_000),
         P('diode', 'D1', dict(anode='a', cathode='GND'))]),
+    dict(id='diode-flicker', note='the test diode card with flicker noise (KF, AF 1.3) carrying 0.4 mA: 1/f below its corner',
+         source='V1', settle=0.001, output='a', parts=[
+        P('acVoltage', 'V1', dict(plus='in', minus='GND'), amplitude=1, offset=5, frequency=1000),
+        P('resistor', 'R1', dict(a='in', b='a'), resistance=10_000),
+        P('diode', 'D1', dict(anode='a', cathode='GND'), **dict(TEST_DIODE, kf=3e-14, af=1.3))]),
+    dict(id='gp-common-emitter-flicker', note='the common-emitter amplifier with the Gummel-Poon card and flicker noise of '
+         'its base current (KF, AF 1.2)', source='VIN', settle=0.3, output='col',
+         parts=with_transistor(case_parts('common-emitter'), 'Q1', **dict(GP_NPN, kf=4e-14, af=1.2))),
+    dict(id='gp-pnp-flicker-hot', note='a PNP stage (test card, KF, AF 1) at 70 °C', source='VIN', settle=0.3, output='col',
+         temperature=70, parts=[
+        P('dcVoltage', 'VCC', dict(plus='GND', minus='vee'), voltage=12),
+        P('resistor', 'RB1', dict(a='vee', b='base'), resistance=47_000),
+        P('resistor', 'RB2', dict(a='base', b='GND'), resistance=10_000),
+        P('resistor', 'RC', dict(a='vee', b='col'), resistance=4700),
+        P('resistor', 'RE', dict(a='emi', b='GND'), resistance=1000),
+        P('pnp', 'Q1', dict(base='base', collector='col', emitter='emi'), **dict(GP_PNP, kf=1e-13, af=1)),
+        P('acVoltage', 'VIN', dict(plus='sig', minus='GND'), amplitude=0.05, frequency=1000),
+        P('capacitor', 'CIN', dict(a='sig', b='base'), capacitance=1e-6)]),
+    dict(id='jfet-flicker', note='the test JFET card with flicker noise of its drain current (KF, AF 1.1)', source='VG',
+         settle=0.001, output='drain', parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=12),
+        P('acVoltage', 'VG', dict(plus='gate', minus='GND'), amplitude=0.1, offset=-0.6, frequency=1000),
+        P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=2200),
+        P('njfet', 'J1', dict(gate='gate', drain='drain', source='GND'), **dict(TEST_JFET, kf=2e-16, af=1.1))]),
+    dict(id='nmos-flicker', note='the test NMOS card (with its gate oxide) and flicker noise of its drain current (KF, AF 1.1), '
+         'over the square of its gate capacitance', source='VG', settle=0.001, output='drain',
+         parts=mos_stage('nmos', **dict(TEST_NMOS, kf=3e-36, af=1.1))),
+    dict(id='nmos-flicker-no-oxide', note='an NMOS at JSpice\'s defaults (no gate oxide given: ngspice takes 100 nm) with flicker '
+         'noise (KF, AF 1)', source='VG', settle=0.001, output='drain', parts=mos_stage('nmos', kf=2e-24, af=1)),
+    dict(id='pmos-flicker-hot', note='the test PMOS card with flicker noise (KF, AF 0.9) at 70 °C', source='VG', settle=0.001,
+         output='drain', temperature=70, parts=mos_stage('pmos', **dict(TEST_PMOS, kf=1e-37, af=0.9))),
 ]
 
-def run_ngspice_noise(parts, source, output, fstart, fstop, per_decade):
-    lines, models = spice_elements(parts, ac_source=source)
+def run_ngspice_noise(parts, source, output, fstart, fstop, per_decade, temperature=27):
+    lines, models = spice_elements(parts, ac_source=source, temperature=temperature)
     data = tempfile.mktemp(suffix='.txt')
     deck = '\n'.join(lines + models + ['.noise v(%s) V%s dec %d %.6g %.6g' % (net(output), source, per_decade, fstart, fstop),
                                        '.control', 'run', 'setplot noise1', 'wrdata %s onoise_spectrum' % data,
@@ -738,10 +779,11 @@ def ac_main():
         parts = case['parts'] or (case_parts('common-emitter') if case['id'].startswith('common') else
                                   case_parts('gp-common-emitter') if case['id'].startswith('gp-') else
                                   next(c for c in AC_CASES if c['id'] == 'jfet')['parts'])
-        frequencies, density = run_ngspice_noise(parts, case['source'], case['output'], 10, 1e6, 5)
+        frequencies, density = run_ngspice_noise(parts, case['source'], case['output'], 10, 1e6, 5, case.get('temperature', 27))
         part, terminal = next((p['name'], t) for p in parts for t, n in p['connections'].items() if n == case['output'])
         noise.append(dict(id=case['id'], note=case['note'], source=case['source'], settle=case['settle'], part=part, terminal=terminal,
                           frequencies=[round(f, 9) for f in frequencies], density=[float('%.9g' % d) for d in density], parts=parts))
+        if 'temperature' in case: noise[-1]['temperature'] = case['temperature']
         print('%-20s %.3g..%.3g nV/√Hz' % (case['id'], min(density) * 1e9, max(density) * 1e9))
     json.dump(dict(generator='tools/spice-reference/crosscheck.py --ac', ngspice=subprocess.run(
         ['ngspice', '-v'], capture_output=True, text=True).stdout.split('\n')[1].strip(' *'), cases=out, noise=noise),

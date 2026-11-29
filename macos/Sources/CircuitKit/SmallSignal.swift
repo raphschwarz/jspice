@@ -224,24 +224,32 @@ public struct SmallSignalModel: Equatable, Sendable {
     }
 
     /// One source of noise in the circuit: a current between two nodes (a resistor's thermal noise, a junction's shot
-    /// noise), or a voltage in series with an op-amp's input, which reaches its output row through `transfer`
+    /// noise, a transistor's flicker noise), or a voltage in series with an op-amp's input, which reaches its output row
+    /// through `transfer`
     public struct NoiseSource: Sendable {
         /// The part it comes from, and what in it ("R1", "Q1 collector")
         public var element: Int
         public var label: String
-        /// Its power spectral density: A²/Hz for a current, V²/Hz for a voltage
+        /// Its power spectral density where it is the same at every frequency (white noise): A²/Hz for a current,
+        /// V²/Hz for a voltage
         public var density: Double
+        /// Its flicker (1/f) noise: the density at 1 Hz, falling as one over the frequency
+        public var flicker: Double
         var injection: Injection
+
+        /// The power spectral density at `frequency` (Hz)
+        public func density(at frequency: Double) -> Double { density + flicker / frequency }
 
         enum Injection: Sendable {
             case current(from: Int, to: Int)
             case row(Int, Transfer)
         }
 
-        init(element: Int, label: String, density: Double, injection: Injection) {
+        init(element: Int, label: String, density: Double, flicker: Double = 0, injection: Injection) {
             self.element = element
             self.label = label
             self.density = density
+            self.flicker = flicker
             self.injection = injection
         }
     }
@@ -304,7 +312,7 @@ public struct SmallSignalModel: Equatable, Sendable {
                 case .row(let row, let transfer):
                     gain = row < m ? Complex(bre[row], bim[row]) * transfer.value(at: omega) : Complex(0)
                 }
-                let share = gain.magnitude * gain.magnitude * source.density
+                let share = gain.magnitude * gain.magnitude * source.density(at: frequency)
                 shares[k].append(share)
                 power += share
             }

@@ -5196,7 +5196,10 @@ public final class Simulator {
     /// The circuit's sources of noise at the present solution, for `SmallSignalModel.noise`: each resistor's thermal
     /// noise (4kT/R), each junction's shot noise (2qI: a diode's current, a transistor's collector and base currents),
     /// field-effect transistors' channel noise ((8/3)kT·gm), tubes' (as 2.5/gm of resistance at the grid) and op-amps'
-    /// input noise voltage. There is no flicker (1/f) noise.
+    /// input noise voltage; and the flicker (1/f) noise of diodes, transistors, JFETs and MOSFETs whose cards give it
+    /// (KF and AF), as ngspice has it (dionoise.c, bjtnoise.c, jfetnoi.c, mos1noi.c): KF times the current to the power
+    /// AF, over the frequency (a diode's current, a transistor's base current, a FET's drain current; a MOSFET's over
+    /// its gate's area times the square of its oxide's capacitance per area as well).
     public func noiseSources() -> [SmallSignalModel.NoiseSource] {
         guard x.count == topology.matrixSize else { return [] }
         let q = 1.602176634e-19
@@ -5213,6 +5216,14 @@ public final class Simulator {
                 guard density > 0, density.isFinite, a != b else { return }
                 sources.append(.init(element: i, label: label, density: density, injection: .current(from: a, to: b)))
             }
+            /// Flicker noise KF |I|^AF / f between two nodes (`scale`: what else it is over)
+            func flicker(_ kf: Double, _ af: Double, _ carried: Double, _ a: Int, _ b: Int, scale: Double = 1) {
+                guard kf > 0, a != b else { return }
+                // (ngspice's N_MINLOG under the logarithm)
+                let level = kf * exp(af * log(max(abs(carried), 1e-38))) / scale
+                guard level > 0, level.isFinite else { return }
+                sources.append(.init(element: i, label: name + " flicker", density: 0, flicker: level, injection: .current(from: a, to: b)))
+            }
             switch kinds[i] {
             case .resistor, .lamp:
                 // (not a macromodel's noiseless resistor)
@@ -5225,7 +5236,9 @@ public final class Simulator {
                 // shot noise at the junction, thermal noise of the series resistance
                 let d = diodes[i]
                 let anode = d.hasSeriesNode ? nodes[2] : nodes[0]
-                current(name, 2 * q * abs(d.current(voltage(anode) - v(1), gmin: Self.junctionGmin).current), anode, nodes[1])
+                let carried = d.current(voltage(anode) - v(1), gmin: Self.junctionGmin).current
+                current(name, 2 * q * abs(carried), anode, nodes[1])
+                flicker(d.kf, d.af, carried, anode, nodes[1])
                 if d.hasSeriesNode { current(name + " series resistance", 4 * kT / d.rs, nodes[0], anode) }
             case .npn, .pnp:
                 // shot noise of the collector and base currents at the junctions, thermal noise of the resistances
@@ -5236,6 +5249,7 @@ public final class Simulator {
                                    gmin: Self.junctionGmin)
                 current(name + " collector", 2 * q * abs(r.cc), n.cp, n.ep)
                 current(name + " base", 2 * q * abs(r.cb), n.bp, n.ep)
+                flicker(g.kf, g.af, r.cb, n.bp, n.ep)
                 if g.hasBaseNode { current(name + " base resistance", 4 * kT * r.gx, n.b, n.bp) }
                 if g.hasCollectorNode { current(name + " collector resistance", 4 * kT / g.rc, n.c, n.cp) }
                 if g.hasEmitterNode { current(name + " emitter resistance", 4 * kT / g.re, n.e, n.ep) }
@@ -5246,6 +5260,8 @@ public final class Simulator {
                 let r = j.currents(vgs: j.polarity * (voltage(n.g) - voltage(n.sp)), vgd: j.polarity * (voltage(n.g) - voltage(n.dp)),
                                    gmin: Self.junctionGmin)
                 current(name, 8.0 / 3 * kT * abs(r.gm), n.dp, n.sp)
+                // (the drain's current: the channel's less the gate-drain junction's)
+                flicker(j.kf, j.af, r.cdrain - r.cgd, n.dp, n.sp)
                 if j.hasDrainNode { current(name + " drain resistance", 4 * kT / j.rd, n.d, n.dp) }
                 if j.hasSourceNode { current(name + " source resistance", 4 * kT / j.rs, n.s, n.sp) }
             case .nmos, .pmos:
@@ -5256,6 +5272,10 @@ public final class Simulator {
                 let r = f.currents(vgs: t * (voltage(n.g) - voltage(n.sp)), vds: t * (voltage(n.dp) - voltage(n.sp)),
                                    vbs: t * (voltage(n.s) - voltage(n.sp)), gmin: Self.junctionGmin)
                 current(name, 8.0 / 3 * kT * abs(r.gm), n.dp, n.sp)
+                // (the drain's current: the channel's less the bulk-drain junction's; over the gate's area times the
+                // square of the oxide's capacitance per area, which for the whole gate's capacitance is its square,
+                // a 100 nm oxide's where the card gives none, as ngspice assumes)
+                flicker(f.kf, f.af, r.mode * r.cdrain - r.cbd, n.dp, n.sp, scale: f.flickerScale)
                 if f.hasDrainNode { current(name + " drain resistance", 4 * kT / f.rd, n.d, n.dp) }
                 if f.hasSourceNode { current(name + " source resistance", 4 * kT / f.rs, n.s, n.sp) }
             case .triode, .pentode:
