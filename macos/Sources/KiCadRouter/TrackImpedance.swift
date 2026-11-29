@@ -609,3 +609,39 @@ public struct PCBCalculatorLine: Sendable {
         }
     }
 }
+
+// MARK: - The board's stackup, and the net class the sizes go to
+
+extension BoardEditing {
+    /// The board's stackup as the Tuning Profiles page takes it (BOARD::GetStackupOrDefault: the board's own, or
+    /// KiCad's default for its layers)
+    public var impedanceStackup: BoardStackup { BoardStackup.read(router.board).stackup }
+}
+
+extension KiCadProject {
+    /// A net class's differential pair width and gap (mm) in a project's settings (its class's diff_pair_width and
+    /// diff_pair_gap); KiCad's own (NETCLASS's defaults) for a class or a project without them
+    public static func diffPair(ofNetClass name: String, in project: [String: Any]?) -> (width: Double, gap: Double) {
+        let classes = (project?["net_settings"] as? [String: Any])?["classes"] as? [[String: Any]] ?? []
+        let c = classes.first { $0["name"] as? String == name }
+        return ((c?["diff_pair_width"] as? NSNumber)?.doubleValue ?? 0.2, (c?["diff_pair_gap"] as? NSNumber)?.doubleValue ?? 0.25)
+    }
+
+    /// A net class's differential pair width and gap (mm, kept to the nanometre) set in a project's settings; a class
+    /// the project does not have yet added first, as setNetClass adds one
+    public static func setDiffPair(width: Double, gap: Double, ofNetClass name: String, in project: inout [String: Any]) {
+        func nm(_ mm: Double) -> Double { (mm * 1e6).rounded() / 1e6 }
+        var classes = (project["net_settings"] as? [String: Any])?["classes"] as? [[String: Any]] ?? []
+        if !classes.contains(where: { $0["name"] as? String == name }) {
+            let standard = NetClass.standard
+            setNetClass(NetClass(name: name, trackWidth: standard.trackWidth, clearance: standard.clearance), in: &project)
+            classes = (project["net_settings"] as? [String: Any])?["classes"] as? [[String: Any]] ?? []
+        }
+        guard let i = classes.firstIndex(where: { $0["name"] as? String == name }) else { return }
+        classes[i]["diff_pair_width"] = nm(width)
+        classes[i]["diff_pair_gap"] = nm(gap)
+        var settings = project["net_settings"] as? [String: Any] ?? [:]
+        settings["classes"] = classes
+        project["net_settings"] = settings
+    }
+}

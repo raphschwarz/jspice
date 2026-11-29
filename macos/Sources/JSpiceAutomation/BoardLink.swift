@@ -28,6 +28,8 @@ public final class BoardLink {
         case teardropsProjectOpen
         /// The same, of the nets' and net classes' colours
         case colorsProjectOpen
+        /// The same, of the Board Setup's constraints a board house's limits are held in
+        case limitsProjectOpen
 
         public var description: String {
             switch self {
@@ -40,6 +42,8 @@ public final class BoardLink {
                 return "KiCad has the board open: set the nets' and net classes' colours in the Nets tab of KiCad's Appearance panel, or close the board in KiCad and set them here."
             case .sizesProjectOpen:
                 return "KiCad has the board open: change its pre-defined sizes in KiCad's Board Setup (Pre-defined Sizes), or close the board in KiCad and change them here."
+            case .limitsProjectOpen:
+                return "KiCad has the board open: its constraints are KiCad's to keep until it closes the board. Close the board in KiCad and apply the board house's limits here."
             case .openUnreachable:
                 return "KiCad has the board open, but JSpice cannot reach it: turn on KiCad's API (Preferences ▸ Plugins ▸ Enable KiCad API) so the board can be kept in step while it is open."
             case .noBoard: return "The circuit has no board yet."
@@ -265,6 +269,46 @@ public final class BoardLink {
         let data = try JSONSerialization.data(withJSONObject: project, options: [.prettyPrinted, .sortedKeys])
         try (String(decoding: data, as: UTF8.self) + "\n").write(to: projectFile, atomically: true, encoding: .utf8)
         return project
+    }
+
+    /// A net class's differential pair width and gap (mm) set in the board's project file (refused while KiCad has
+    /// the project open, as its other sizes are). The project's settings as they then are.
+    @discardableResult
+    public func setDiffPair(width: Double, gap: Double, netClass: String) throws -> [String: Any] {
+        if isOpenInKiCad { throw Failure.projectOpen }
+        var project = projectSettings() ?? [:]
+        KiCadProject.setDiffPair(width: width, gap: gap, ofNetClass: netClass, in: &project)
+        let data = try JSONSerialization.data(withJSONObject: project, options: [.prettyPrinted, .sortedKeys])
+        try (String(decoding: data, as: UTF8.self) + "\n").write(to: projectFile, atomically: true, encoding: .utf8)
+        return project
+    }
+
+    /// A board house's limits applied to the board's rules, the way KiCad holds such limits: the Board Setup's
+    /// constraints in its project file (each looser than the house's made the house's, the board's own kept where
+    /// they are as tight or tighter; with `loosening`, each made the house's whatever it was), and the house's custom
+    /// rules as its section of the board's rules file, in place of any it had (FabricationLimits). Refused while
+    /// KiCad has the project open (it keeps its own constraints, and writes them as it closes the board). The
+    /// project's settings as they then are.
+    @discardableResult
+    public func applyFabricationLimits(_ limits: FabricationLimits, loosening: Bool = false) throws -> [String: Any] {
+        if isOpenInKiCad { throw Failure.limitsProjectOpen }
+        var project = projectSettings() ?? [:]
+        limits.apply(to: &project, loosening: loosening)
+        let data = try JSONSerialization.data(withJSONObject: project, options: [.prettyPrinted, .sortedKeys])
+        try (String(decoding: data, as: UTF8.self) + "\n").write(to: projectFile, atomically: true, encoding: .utf8)
+        let rules = designRules()
+        if limits.rulesSection != nil || rules != nil { try setDesignRules(limits.designRules(applyingTo: rules)) }
+        return project
+    }
+
+    /// What of the board, as its file has it, breaks a board house's limits: JSpice's own design rules check of it
+    /// against those limits alone (FabricationLimits.alone: the house's constraints in place of the board's, its
+    /// custom rules the only ones), whatever the board's own rules are
+    public func fabricationViolations(_ limits: FabricationLimits) throws -> [KiCadFabrication.Violation] {
+        guard exists else { throw Failure.noBoard }
+        let alone = limits.alone(project: projectSettings())
+        let check = BoardDRC(board: try KiCadBoard.read(boardFile), project: alone.project, designRules: alone.designRules)
+        return limits.violations(in: check.report())
     }
 
     /// The nets' and net classes' colours written into the board's project file as KiCad writes them as it closes the

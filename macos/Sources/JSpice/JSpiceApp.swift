@@ -164,6 +164,12 @@ struct CircuitCommands: Commands {
                 Button(KiCadFabrication.Maker.generic.title + "…") { editor?.pcbCommand { $0.fabricate(.generic) } }
             }
             .disabled(editor == nil)
+            Menu("Board House Limits") {
+                ForEach(KiCadFabrication.Maker.allCases.filter { !$0.services.isEmpty }) { maker in
+                    Button(maker.title + "…") { editor?.pcbCommand { $0.limitsSheet = maker } }
+                }
+            }
+            .disabled(editor?.board != .pcb)
             Divider()
             Button("Export KiCad Netlist…") { editor?.exportKiCad() }
                 .disabled(editor == nil)

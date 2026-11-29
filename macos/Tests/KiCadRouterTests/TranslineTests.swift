@@ -245,4 +245,47 @@ final class TranslineTests: XCTestCase {
         let w2 = try TrackImpedance.width(stackup: two, layer: "F.Cu", targetZ: 50)
         XCTAssertGreaterThan(w2.width, 1_000_000)
     }
+
+    /// A width for an impedance, and a pair's width at a gap, worked out from a four layer board's stackup and applied
+    /// to its Default net class: KiCad's pcbnew reads the class's track width and its differential pair width and
+    /// gap from the project as they were applied (tools/kicad-reference/fablimits.py; JSPICE_REQUIRE_KICAD: fail
+    /// without KiCad's pcbnew module and kicad-cli)
+    func testKiCadReadsTheSizesApplied() throws {
+        let board = KiCadProject.newBoard(title: "impedance", date: Date(timeIntervalSince1970: 0), copperLayers: 4)
+        KiCadProject.addOutline(board, KiCadBox(minX: 0, minY: 0, maxX: 40, maxY: 30))
+        let stackup = BoardEditing(board: board, project: nil).impedanceStackup
+        XCTAssertEqual(stackup.items.filter { $0.kind == .copper }.compactMap(\.layer), ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"])
+        let single = try TrackImpedance.width(stackup: stackup, layer: "F.Cu", targetZ: 50)
+        let pair = try TrackImpedance.differentialPair(stackup: stackup, layer: "In1.Cu", targetZ: 100, calculation: .width, gap: 150_000)
+        XCTAssertEqual(pair.gap, 150_000)
+
+        var project = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(KiCadProject.projectFile(name: "impedance").utf8)) as? [String: Any])
+        var netClass = try XCTUnwrap(KiCadProject.netClasses(in: project).first { $0.name == "Default" })
+        netClass.trackWidth = Double(single.width) / 1e6
+        KiCadProject.setNetClass(netClass, in: &project)
+        KiCadProject.setDiffPair(width: Double(pair.width) / 1e6, gap: Double(pair.gap) / 1e6, ofNetClass: "Default", in: &project)
+        XCTAssertEqual(KiCadProject.diffPair(ofNetClass: "Default", in: project).width, Double(pair.width) / 1e6)
+        XCTAssertEqual(KiCadProject.diffPair(ofNetClass: "Default", in: project).gap, 0.15)
+        XCTAssertEqual(KiCadProject.diffPair(ofNetClass: "Other", in: project).gap, 0.25)
+        // a class the project has not yet: added, with the pair's sizes
+        var other = project
+        KiCadProject.setDiffPair(width: 0.11, gap: 0.19, ofNetClass: "USB", in: &other)
+        XCTAssertEqual(KiCadProject.diffPair(ofNetClass: "USB", in: other).width, 0.11)
+        XCTAssertEqual(KiCadProject.netClasses(in: other).map(\.name), ["Default", "USB"])
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("jspice-impedance-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("impedance.kicad_pcb")
+        try FabricationLimitsTests.write(board, project, rules: nil, to: file)
+        guard let read = try FabricationLimitsTests.kicadChecks([file]) else {
+            if ProcessInfo.processInfo.environment["JSPICE_REQUIRE_KICAD"] != nil { return XCTFail("KiCad 10's pcbnew and kicad-cli are needed") }
+            throw XCTSkip("KiCad's pcbnew module or kicad-cli is not installed")
+        }
+        let kicad = try XCTUnwrap((read[file.path] as? [String: Any])?["defaultNetClass"] as? [String: Any])
+        XCTAssertEqual((kicad["trackWidth"] as? NSNumber)?.intValue, single.width)
+        XCTAssertEqual((kicad["diffPairWidth"] as? NSNumber)?.intValue, pair.width)
+        XCTAssertEqual((kicad["diffPairGap"] as? NSNumber)?.intValue, pair.gap)
+        XCTAssertEqual((read[file.path] as? [String: Any])?["copperLayers"] as? [String], ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"])
+    }
 }

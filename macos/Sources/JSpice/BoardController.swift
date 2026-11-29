@@ -74,6 +74,8 @@ final class BoardController: ObservableObject {
     /// width menu offers them
     @Published private(set) var predefinedSizes = KiCadProject.PredefinedSizes()
     @Published private(set) var apiEnabled = true
+    /// The board house whose limits are shown (the limits sheet), nil for none
+    @Published var limitsSheet: KiCadFabrication.Maker?
 
     weak var editor: EditorState?
     /// Where the board's work is done, one piece at a time (AI agents' board tools too, through the automation bridge)
@@ -470,9 +472,19 @@ final class BoardController: ObservableObject {
         }
     }
 
+    /// The files a board house needs to make the board; for a board house whose limits are known, the board is
+    /// checked against them first, and where it breaks them the user is told what, and asked whether to go on
+    func fabricate(_ maker: KiCadFabrication.Maker) {
+        guard availability == .board, boardFile != nil else { return }
+        guard !maker.services.isEmpty else { return makeFabricationFiles(maker) }
+        Task {
+            if await limitsAllowMaking(maker) { makeFabricationFiles(maker) }
+        }
+    }
+
     /// The files a board house needs to make the board (Gerbers, drill files, assembly files), in a folder the user
     /// chooses
-    func fabricate(_ maker: KiCadFabrication.Maker) {
+    private func makeFabricationFiles(_ maker: KiCadFabrication.Maker) {
         guard availability == .board, let boardFile else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -516,6 +528,125 @@ final class BoardController: ObservableObject {
         alert.addButton(withTitle: "OK")
         if alert.runModal() == .alertFirstButtonReturn {
             NSWorkspace.shared.activateFileViewerSelecting([package.zip ?? package.folder])
+        }
+    }
+
+    // MARK: - A board house's limits
+
+    /// The board's rules as they are, for a board house's limits to be held against: its project's settings and its
+    /// rules file's text
+    func rulesForLimits() async -> (project: [String: Any]?, designRules: String?) {
+        if shownBoard != nil { return (shownProject, nil) }
+        let project = try? await worker.run { w -> [String: Any]? in w.link?.projectSettings() }
+        let rules = try? await worker.run { w -> String? in w.link?.designRules() }
+        return (project ?? nil, rules ?? nil)
+    }
+
+    /// The service of a board house the board is to be made by: the one its rules file's section of limits is of,
+    /// else the one last chosen for the house, else the house's first for the board's copper layers
+    func fabricationService(_ maker: KiCadFabrication.Maker, designRules: String?) -> FabricationLimits? {
+        let services = maker.services
+        if let title = designRules.flatMap({ FabricationLimits.sectionTitle(in: $0) }),
+           let applied = services.first(where: { "\($0.maker.title), \($0.title)" == title }) {
+            return applied
+        }
+        if let chosen = UserDefaults.standard.string(forKey: "PCBFabricationService." + maker.rawValue),
+           let service = services.first(where: { $0.service == chosen }) {
+            return service
+        }
+        return maker.service(copperLayers: picture?.copperLayers.count ?? 2)
+    }
+
+    /// A board house's limits applied to the board's rules: its project's constraints (each looser than the house's
+    /// made the house's; with `loosening`, each made the house's whatever it was) and its rules file's section of
+    /// the house's custom rules. The router, the checks and the filler go by them from then on. Refused while KiCad
+    /// has the project open, as a net class is. What went wrong, or nil.
+    func applyFabricationLimits(_ limits: FabricationLimits, loosening: Bool) async -> String? {
+        if shownBoard != nil {
+            var project = shownProject ?? [:]
+            limits.apply(to: &project, loosening: loosening)
+            shownProject = project
+            editing.rulesChanged(project)
+            return nil
+        }
+        do {
+            _ = try await worker.run { w -> [String: Any] in
+                guard let link = w.link else { throw BoardLink.Failure.noBoard }
+                return try link.applyFabricationLimits(limits, loosening: loosening)
+            }
+            failure = nil
+            log.insert(LogEntry(date: Date(), text: "\(limits.maker.title)'s limits applied (\(limits.title))"), at: 0)
+            // (the board taken up again, with its project and its rules file as they now are)
+            await editing.settled()
+            await editing.prepareNow()
+            return nil
+        } catch {
+            return "\(error)"
+        }
+    }
+
+    /// What of the board breaks a board house's limits, by JSpice's own design rules check of it against those
+    /// limits alone; nil where it could not be checked
+    func fabricationViolations(_ limits: FabricationLimits) async -> [KiCadFabrication.Violation]? {
+        if let shownBoard {
+            let alone = limits.alone(project: shownProject)
+            return limits.violations(in: BoardDRC(board: shownBoard.copy(), project: alone.project, designRules: alone.designRules).report())
+        }
+        return try? await worker.run { w -> [KiCadFabrication.Violation] in
+            guard let link = w.link else { throw BoardLink.Failure.noBoard }
+            return try link.fabricationViolations(limits)
+        }
+    }
+
+    /// Before a board house's files are made: the board checked against the house's limits for the service chosen;
+    /// where it breaks them, the user is shown what and asked whether to make the files all the same
+    private func limitsAllowMaking(_ maker: KiCadFabrication.Maker) async -> Bool {
+        let rules = await rulesForLimits()
+        guard let service = fabricationService(maker, designRules: rules.designRules),
+              let broken = await fabricationViolations(service), !broken.isEmpty else { return true }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "The board breaks \(maker.title)'s limits in \(broken.count) place\(broken.count == 1 ? "" : "s")"
+        var lines = broken.prefix(12).map { v in "• " + v.description + (v.items.first.map { ": " + $0.description } ?? "") }
+        if broken.count > 12 { lines.append("… and \(broken.count - 12) more") }
+        let sources = service.sources.map { "\($0.url), read \($0.fetched)" }.joined(separator: "; ")
+        alert.informativeText = "Checked against \(maker.title)'s limits for \(service.title) (\(sources)):\n\n" + lines.joined(separator: "\n")
+        alert.addButton(withTitle: "Show the Limits…")
+        alert.addButton(withTitle: "Make the Files Anyway")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            limitsSheet = maker
+            return false
+        case .alertSecondButtonReturn:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// A net class's differential pair width and gap (mm) changed in the board's project; the router takes them at
+    /// once
+    func setDiffPair(netClass name: String, width: Double, gap: Double) {
+        if shownBoard != nil {
+            var project = shownProject ?? [:]
+            KiCadProject.setDiffPair(width: width, gap: gap, ofNetClass: name, in: &project)
+            shownProject = project
+            editing.rulesChanged(project)
+            return
+        }
+        Task {
+            do {
+                let project = try await worker.run { w -> [String: Any] in
+                    guard let link = w.link else { throw BoardLink.Failure.noBoard }
+                    return try link.setDiffPair(width: width, gap: gap, netClass: name)
+                }
+                editing.rulesChanged(project)
+                failure = nil
+                log.insert(LogEntry(date: Date(), text: "Net class \(name)'s differential pairs changed"), at: 0)
+            } catch {
+                failure = "\(error)"
+            }
         }
     }
 

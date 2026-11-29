@@ -1267,6 +1267,7 @@ struct PCBNetClassRow: View {
     let netClass: KiCadProject.NetClass
     @State private var edited: KiCadProject.NetClass
     @State private var nets: String
+    @State private var impedance = false
 
     init(board: BoardController, netClass: KiCadProject.NetClass) {
         self.board = board
@@ -1299,6 +1300,12 @@ struct PCBNetClassRow: View {
                     .onSubmit { commit() }
                     .help("The nets it takes: names, or patterns such as +*V, separated by commas")
             }
+            Button("Width for Impedance…") { impedance = true }
+                .controlSize(.small)
+                .help("The track width (or a differential pair's width and gap) for a target impedance on a layer, worked out from the board's own stackup as KiCad's Board Setup works it out, and applied to this net class")
+        }
+        .sheet(isPresented: $impedance) {
+            PCBImpedanceSheet(board: board, netClass: netClass)
         }
         .onChange(of: netClass) { _, value in
             edited = value
@@ -1684,6 +1691,7 @@ struct PCBSidePanel: View {
             .menuIndicator(.visible)
             .fixedSize()
             .disabled(board.busy != nil)
+            PCBFabricationLimitsMenu(board: board)
         }
         .buttonStyle(.borderless)
     }
