@@ -414,7 +414,7 @@ extension PartDefinition {
         symbol.items.append(KiCadSymbol.Item(unit: 1, bodyStyle: 1, drawing: .shape(box)))
         func add(_ pin: BoxPin, at position: KiCadSymbolPoint, _ orientation: KiCadSymbol.PinOrientation) {
             var p = KiCadSymbol.Pin()
-            (p.name, p.number, p.type, p.position, p.orientation, p.length) = (pin.name.isEmpty ? "~" : pin.name, pin.number, pin.type, position, orientation, step)
+            (p.name, p.number, p.type, p.position, p.orientation, p.length) = (pin.name, pin.number, pin.type, position, orientation, step)
             symbol.items.append(KiCadSymbol.Item(unit: 1, bodyStyle: 1, drawing: .pin(p)))
         }
         for (k, pin) in left.enumerated() { add(pin, at: KiCadSymbolPoint(-(halfWidth + 1) * step, (firstRow + k) * step), .right) }

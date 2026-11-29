@@ -150,6 +150,8 @@ public struct Circuit: Codable, Hashable, Sendable {
     public var pcb: PCBDesign?
     /// Its DC sweep (SPICE's .dc), if it has one: what the sweep panel steps
     public var dcSweep: DCSweep?
+    /// What the schematic's title block says, for KiCad's schematic and the printed drawing
+    public var titleBlock: SchematicTitleBlock?
 
     public init(elements: [Element] = [], scopes: [ScopeSpec] = [], settings: SimulationSettings = SimulationSettings(),
                 netNames: [String: String] = [:], sequence: StepSequence? = nil, midiMappings: [MIDIMapping] = []) {
@@ -171,6 +173,7 @@ public struct Circuit: Codable, Hashable, Sendable {
         midiMappings = try container.decodeIfPresent([MIDIMapping].self, forKey: .midiMappings) ?? []
         pcb = try container.decodeIfPresent(PCBDesign.self, forKey: .pcb)
         dcSweep = try container.decodeIfPresent(DCSweep.self, forKey: .dcSweep)
+        titleBlock = try container.decodeIfPresent(SchematicTitleBlock.self, forKey: .titleBlock)
     }
 
     public subscript(id: UUID) -> Element? {
