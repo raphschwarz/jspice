@@ -5,8 +5,11 @@
 // fills), pcbnew/pcbplot.cpp (GetGerberProtelExtension, GetGerberFileFunctionAttribute, GetGerberFilePolarityAttribute,
 // AddGerberX2Header and AddGerberX2Attribute: a Gerber file's name and header), pcbnew/pcb_plotter.cpp
 // (PCB_PLOTTER::BuildPlotFileName and PlotJobToPlotOpts), pcbnew/pcb_plot_params.h (PCB_PLOT_PARAMS and its
-// defaults), common/eda_text.cpp (EDA_TEXT::GetLinePositions) and pcbnew/pcbnew_jobs_handler.cpp (JobExportGerbers:
-// the layers plotted, each to a file of its own, as `kicad-cli pcb export gerbers` plots them).
+// defaults), common/eda_text.cpp (EDA_TEXT::GetLinePositions), common/stroke_params.cpp (STROKE_PARAMS::Stroke: dashed
+// and dotted lines), common/render_settings.cpp (the dashes', dots' and gaps' lengths), libs/kimath/src/geometry/
+// geometry_utils.cpp (ClipLine), common/eda_shape.cpp (MakeEffectiveShapesForStroking) and
+// pcbnew/pcbnew_jobs_handler.cpp (JobExportGerbers: the layers plotted, each to a file of its own, as `kicad-cli pcb
+// export gerbers` plots them).
 // Copyright (C) 1992-2023 Jean-Pierre Charras; Copyright The KiCad Developers, see KiCad's AUTHORS.txt.
 // GNU General Public License version 3 or later, as KiCad (see KICAD-NOTICE.md).
 
@@ -475,9 +478,153 @@ struct BoardItemsPlotter {
                 }
             }
         } else {
-            board.unsupported.insert("a dashed or dotted line")
+            // (a dashed or dotted line: the drawing's outline, its fill left out, each dash a segment of its own)
+            let stroke = { (a: IPoint, b: IPoint) in self.plotter.thickSegment(a, b, width: thickness, data) }
+            if d.kind == .bezier {
+                let points = Outlines.bezierPoints(d.start, s.bezierC1, s.bezierC2, d.end, maxError: board.maxError)
+                Self.strokeChain(points, style: s.lineStyle, width: d.width, stroke)
+            } else {
+                var edge = d
+                edge.filled = false
+                for shape in board.world.effectiveShapes(edge) ?? [] {
+                    switch shape {
+                    case .segment(let seg, _): Self.strokeSegment(seg.a, seg.b, style: s.lineStyle, width: d.width, stroke)
+                    case .arc(let arc): Self.strokeArc(arc, style: s.lineStyle, width: d.width, stroke)
+                    default: break
+                    }
+                }
+            }
         }
         if hatchedFill { board.unsupported.insert("a hatched drawing") }
+    }
+
+    // MARK: - Dashed lines (STROKE_PARAMS::Stroke)
+
+    /// The lengths of a line style's dashes, dots and gaps for a line `width` wide (RENDER_SETTINGS::GetDashLength,
+    /// GetDotLength and GetGapLength, with KiCad's plot ratios of 12 and 3), and how many make its pattern
+    static func strokePattern(_ style: Int, _ width: Int) -> (strokes: [Double], wrapAround: Int) {
+        let w = Double(width)
+        let dash = max(12.0 - 1.0, 1.0) * w, dot = max(1.0 - 1.0, 0.2) * w, gap = max(3.0 + 1.0, 1.0) * w
+        switch style {
+        case 1: return ([dash, gap, w, w, w, w], 2)
+        case 2: return ([dot, gap, w, w, w, w], 2)
+        case 3: return ([dash, gap, dot, gap, w, w], 4)
+        default: return ([dash, gap, dot, gap, dot, gap], 6)
+        }
+    }
+
+    /// ClipLine: a line cut to a box (Cohen and Sutherland's way); true where it is wholly outside
+    static func clipLine(_ minX: Int, _ minY: Int, _ maxX: Int, _ maxY: Int, _ a: inout IPoint, _ b: inout IPoint) -> Bool {
+        func code(_ p: IPoint) -> Int {
+            var c = p.y < minY ? 2 : p.y > maxY ? 1 : 0
+            if p.x < minX { c |= 4 } else if p.x > maxX { c |= 8 }
+            return c
+        }
+        var c1 = code(a), c2 = code(b)
+        while c1 != 0 || c2 != 0 {
+            if c1 & c2 != 0 { return true }
+            let this = c1 != 0 ? c1 : c2
+            var x = 0, y = 0
+            if this & 1 != 0 {
+                y = maxY
+                x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)
+            } else if this & 2 != 0 {
+                y = minY
+                x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)
+            } else if this & 8 != 0 {
+                x = maxX
+                y = a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
+            } else {
+                x = minX
+                y = a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
+            }
+            if this == c1 {
+                a = IPoint(x, y)
+                c1 = code(a)
+            } else {
+                b = IPoint(x, y)
+                c2 = code(b)
+            }
+        }
+        return false
+    }
+
+    static func strokeSegment(_ from: IPoint, _ to: IPoint, style: Int, width: Int, _ stroker: (IPoint, IPoint) -> Void) {
+        let (strokes, wrap) = strokePattern(style, width)
+        var start = DPoint(from)
+        let end = DPoint(to)
+        let minX = min(from.x, to.x), maxX = max(from.x, to.x), minY = min(from.y, to.y), maxY = max(from.y, to.y)
+        let theta = atan2(end.y - start.y, end.x - start.x)
+        for i in 0..<10000 {
+            let next = DPoint(start.x + strokes[i % wrap] * cos(theta), start.y + strokes[i % wrap] * sin(theta))
+            var a = start.rounded, b = next.rounded
+            if clipLine(minX, minY, maxX, maxY, &a, &b) { break } else if i % 2 == 0 { stroker(a, b) }
+            start = next
+        }
+    }
+
+    static func strokeArc(_ arc: ShapeArc, style: Int, width: Int, _ stroker: (IPoint, IPoint) -> Void) {
+        let (strokes, wrap) = strokePattern(style, width)
+        let r = arc.radius
+        let c = 2.0 * Double.pi * r
+        let center = arc.center
+        var startAngle = EDAAngle(DPoint(arc.start - center))
+        var arcEndAngle = EDAAngle(DPoint(arc.end - center))
+        if arcEndAngle == startAngle { arcEndAngle = startAngle + .a360 }
+        if startAngle > arcEndAngle {
+            if arcEndAngle < .zero { arcEndAngle = arcEndAngle.normalized } else { startAngle = startAngle.normalized - .a360 }
+        }
+        let increment = EDAAngle(degrees: 0.5)
+        func at(_ angle: EDAAngle) -> IPoint { IPoint(center.x + KiMath.round(r * angle.cos), center.y + KiMath.round(r * angle.sin)) }
+        var i = 0
+        while i < 10000 && startAngle < arcEndAngle {
+            let theta = (EDAAngle.a360 * strokes[i % wrap]) / c
+            let endAngle = min(startAngle + theta, arcEndAngle)
+            if i % 2 == 0 {
+                if ((style == 3 || style == 4) && i % wrap == 0) || style == 1 {
+                    var current = startAngle
+                    while current < endAngle {
+                        var next = current + increment
+                        if next > endAngle { next = endAngle }
+                        stroker(at(current), at(next))
+                        current += increment
+                    }
+                } else {
+                    stroker(at(startAngle), at(endAngle))
+                }
+            }
+            startAngle = endAngle
+            i += 1
+        }
+    }
+
+    /// A chain of lines (a curve's) dashed, the pattern carried on from each line to the next
+    static func strokeChain(_ points: [IPoint], style: Int, width: Int, _ stroker: (IPoint, IPoint) -> Void) {
+        let (strokes, wrap) = strokePattern(style, width)
+        guard strokes[0..<wrap].reduce(0, +) > 0, points.count > 1 else { return }
+        var element = 0
+        var remaining = strokes[0]
+        for ii in 0..<(points.count - 1) {
+            let a = points[ii], b = points[ii + 1]
+            let vec = DPoint(b - a)
+            let length = vec.norm
+            if length == 0 { continue }
+            let step = vec / length
+            var start = DPoint(a)
+            var walked = 0.0
+            while walked < length {
+                let l = min(remaining, length - walked)
+                let next = start + step * l
+                if element % 2 == 0 { stroker(start.rounded, next.rounded) }
+                walked += l
+                remaining -= l
+                start = next
+                if remaining <= 0 {
+                    element += 1
+                    remaining = strokes[element % wrap]
+                }
+            }
+        }
     }
 
     // MARK: - Zones

@@ -13,10 +13,12 @@ import KiCadKit
 /// .fabrication beside it has the script make one, where KiCad is installed); with none, Fixtures/fabrication
 /// (fabrication.py --boards': blind, buried and micro vias, oval holes, pads of every shape with their own solder mask
 /// and paste margins, footprints on the back at odd angles, not fitted and left out of the position file, texts of
-/// every justification, drawings on copper with solder mask openings, a dimension, a zone). A board with something
-/// the port does not write as KiCad does (PlotBoard.unsupported: a text in another font, a minimum solder mask web,
-/// a dashed line…) is compared all the same; it may differ only if it has, and is counted. FABRICATION_BOARD keeps to
-/// the boards whose names contain it; FABRICATION_KEEP names a folder to write the files that differ to.
+/// every justification, drawings on copper with solder mask openings, dashed and dotted lines, a dimension, a zone;
+/// and three of the other fixtures' boards: teardrops, a rules file, pads kept only on the layers connected to them).
+/// A board with something the port does not write as KiCad does (PlotBoard.unsupported: a text in another font, a
+/// knockout text, a minimum solder mask web…) is compared all the same; it may differ only if it has, and is
+/// counted. FABRICATION_BOARD keeps to the boards whose names contain it; FABRICATION_KEEP names a folder to write the
+/// files that differ to.
 final class FabricationTests: XCTestCase {
     private static var folders: [URL] {
         if let f = ProcessInfo.processInfo.environment["KICAD_BOARD_REFERENCE"] {

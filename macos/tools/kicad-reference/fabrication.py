@@ -26,8 +26,8 @@ unplated holes with and without copper, pads of every shape with offsets and the
 (and their footprints' and the board's), pads' fabrication properties and pin functions, footprints on the back at
 odd angles, not fitted, and left out of the position files, texts with every justification, mirrored, of several
 lines, bold and italic, on silkscreen and copper, tracks and drawings on copper with solder mask openings, rounded
-rectangles, curves, a dimension, a revision with characters a Gerber file reserves, and a zone; then their
-.fabrication files.
+rectangles, curves, dashed and dotted lines, a dimension, a revision with characters a Gerber file reserves, and a zone;
+then their .fabrication files.
 """
 
 import json
@@ -102,6 +102,8 @@ def num(v):
 class Board:
     def __init__(self, rng):
         self.rng = rng
+        # (the line styles drawn apart, so that the rest of a board is what its seed made before there were any)
+        self.styles = random.Random(rng.random())
         self.items = []
         self.ncopper = rng.choice([2, 4, 4, 6])
         self.nets = ["GND", "N1", "N2", "/sub/clk", "D+", "VCC"]
@@ -225,7 +227,8 @@ class Board:
         if r.random() < 0.3:
             out.append("(solder_paste_margin_ratio %s)" % num(r.choice([-0.05, -0.15])))
         silk = '(layer "%s.SilkS")' % side
-        out.append('(fp_line (start -3.5 -2) (end 3.5 -2) (stroke (width 0.12) (type solid)) %s (uuid "%s"))' % (silk, self.uuid()))
+        out.append('(fp_line (start -3.5 -2) (end 3.5 -2) (stroke (width 0.12) (type %s)) %s (uuid "%s"))'
+                   % (self.styles.choice(["solid", "solid", "solid", "dash", "dash_dot"]), silk, self.uuid()))
         out.append('(fp_rect (start -3.5 -2.2) (end 3.5 2.2) (stroke (width 0.1) (type default)) (fill no) (layer "%s.Fab") (uuid "%s"))'
                    % (side, self.uuid()))
         if r.random() < 0.5:
@@ -274,7 +277,8 @@ class Board:
             if r.random() < 0.5:
                 net = ' (net "%s")' % r.choice(self.nets)
         w = r.choice([0.1, 0.15, 0.3, 0.5])
-        stroke = "(stroke (width %s) (type %s))" % (num(w), r.choice(["default", "solid"]))
+        style = self.styles.choice(["", "", "dash", "dot", "dash_dot", "dash_dot_dot"])
+        stroke = "(stroke (width %s) (type %s))" % (num(w), style or r.choice(["default", "solid"]))
         tail = '%s%s%s (uuid "%s"))' % (layers, mask, net, self.uuid())
         kind = r.choice(["line", "rect", "roundrect", "circle", "disc", "arc", "poly", "curve", "thinrect"])
         p = lambda dx, dy: (num(x + dx), num(y + dy))
@@ -298,8 +302,9 @@ class Board:
             self.items.append("(gr_arc (start %s %s) (mid %s %s) (end %s %s) %s %s" % (*p(-2.5, 0), *p(*mid), *p(2.5, 0), stroke, tail))
         elif kind == "poly":
             pts = " ".join("(xy %s %s)" % p(dx, dy) for dx, dy in [(-3, -2), (0, -1), (3, -2), (2, 2), (0, 0.5), (-2, 2)])
-            self.items.append("(gr_poly (pts %s) (stroke (width %s) (type solid)) (fill %s) %s"
-                              % (pts, num(r.choice([0, 0.2])), r.choice(["yes", "yes", "no"]), tail))
+            pw = r.choice([0, 0.2])
+            self.items.append("(gr_poly (pts %s) (stroke (width %s) (type %s)) (fill %s) %s"
+                              % (pts, num(pw), (style if pw else "") or "solid", r.choice(["yes", "yes", "no"]), tail))
         else:
             pts = " ".join("(xy %s %s)" % p(dx, dy) for dx, dy in [(-3, -2), (-1, 3), (1, -3), (3, 2)])
             self.items.append("(gr_curve (pts %s) %s %s" % (pts, stroke, tail))

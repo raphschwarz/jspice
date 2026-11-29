@@ -507,7 +507,8 @@ public final class PlotBoard {
             if !t.tentedFront && t.layerSet.contains(0) { t.layerSet.insert(1) }
             if !t.tentedBack && t.layerSet.contains(2) { t.layerSet.insert(3) }
             if node["padstack"] != nil { unsupported.insert("a via's padstack") }
-            t.flashed = flashed[t.uuid] ?? t.layerSet.filter(Self.isCopper)
+            // (by its id, where it has one of its own)
+            t.flashed = (t.uuid.isEmpty ? nil : flashed[t.uuid]) ?? t.layerSet.filter(Self.isCopper)
         } else {
             t.start = BoardWorld.point(node["start"])
             t.mid = BoardWorld.point(node["mid"])
@@ -612,9 +613,15 @@ public final class PlotBoard {
     func mergedPrimitives(anchorRect: Bool, size: IPoint, pieces: PolySet, errorLocation: ErrorLocation) -> PolySet {
         var merged = PolySet()
         if anchorRect {
-            merged.addOutline(LineChain([IPoint(-size.x / 2, -size.y / 2), IPoint(-size.x / 2 + size.x, -size.y / 2),
-                                         IPoint(-size.x / 2 + size.x, -size.y / 2 + size.y),
-                                         IPoint(-size.x / 2, -size.y / 2 + size.y)], closed: true))
+            // (SHAPE_RECT::Outline: its corners appended, one the same as the one before left out, and a last one the
+            // same as the first: a rectangle of no width or height is a line)
+            var pts: [IPoint] = []
+            for p in [IPoint(-size.x / 2, -size.y / 2), IPoint(-size.x / 2 + size.x, -size.y / 2),
+                      IPoint(-size.x / 2 + size.x, -size.y / 2 + size.y), IPoint(-size.x / 2, -size.y / 2 + size.y)] where pts.last != p {
+                pts.append(p)
+            }
+            if pts.count > 1 && pts.first == pts.last { pts.removeLast() }
+            merged.addOutline(LineChain(pts, closed: true))
         } else {
             merged.append(PolySet([[PadPolygon.circle(center: .zero, radius: size.x / 2, maxError: maxError, errorLocation: errorLocation)]]))
         }

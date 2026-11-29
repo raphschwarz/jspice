@@ -301,8 +301,9 @@ are under KiCad's license, the GNU General Public License version 3 or later (se
   without copper, pads of every shape with offsets and solder mask and paste margins of their own, their footprints'
   and the board's, pads' fabrication properties and pin functions, footprints on the back at odd angles, not fitted and
   left out of the position files, texts of every justification, mirrored, of several lines, bold and italic, on
-  silkscreen and copper, tracks and drawings on copper with solder mask openings, rounded rectangles, curves, a
-  dimension, a revision with characters a Gerber file reserves, a zone), each read and saved by KiCad, with their
+  silkscreen and copper, tracks and drawings on copper with solder mask openings, rounded rectangles, curves, dashed
+  and dotted lines, a dimension, a revision with characters a Gerber file reserves, a zone), each read and saved by
+  KiCad, with their
   `.fabrication` files. `Tests/KiCadRouterTests/Fixtures/fabrication` holds `--boards ... 8 20261129`'s, and three
   of the other fixtures' boards with theirs: `teardrops`' random-74-25 (teardrops made again before the fill),
   `regressions`' edited-95-13 (a rules file, custom pads, a rectangle of no height) and `flashing`'s flashing.kicad_pcb
