@@ -190,7 +190,7 @@ public struct Circuit: Codable, Hashable, Sendable {
     public mutating func add(_ element: Element) -> UUID {
         var element = element
         if element.name.isEmpty && element.kind != .wire && element.kind != .ground {
-            element.name = uniqueName(for: element.kind)
+            element.name = element.kind == .part ? partName(for: element) : uniqueName(for: element.kind)
         }
         elements.append(element)
         return element.id

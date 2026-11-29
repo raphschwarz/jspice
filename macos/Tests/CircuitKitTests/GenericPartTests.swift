@@ -175,6 +175,12 @@ final class GenericPartTests: XCTestCase {
         XCTAssertEqual(ids.compactMap { circuit[$0]?.part?.unit }, [1, 2, 3, 1])
         XCTAssertEqual(ids.compactMap { circuit[$0]?.packageReference }, ["U1", "U1", "U1", "U2"])
         XCTAssertEqual(circuit[ids[1]]?.terminalNames, ["5", "6", "7"])
+        // a copy of a unit (pasted, without a name) is that unit of the next package without one
+        var copy = try XCTUnwrap(circuit[ids[1]])
+        (copy.id, copy.name) = (UUID(), "")
+        let pasted = circuit.add(copy)
+        XCTAssertEqual(circuit[pasted]?.name, "U2B")
+        circuit.remove([pasted])
         // a unit deleted is the next one placed
         circuit.remove([ids[1]])
         XCTAssertEqual(circuit.nextUnit(of: definition).name, "U1B")

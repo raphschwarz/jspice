@@ -242,6 +242,17 @@ final class GenericPartKiCadTests: XCTestCase {
             for (pad, pin) in component.pins { mine[component.reference + "." + pad] = (pin.net, pin.function, pin.type) }
         }
         XCTAssertEqual(Set(theirs.keys), Set(mine.keys), "the same pads in both")
+        // and the netlist file JSpice exports for KiCad says the same, node for node
+        let exported = try SExpr.parse(KiCadNetlist.export(circuit, title: "Parts", date: Date(timeIntervalSince1970: 0)).text)
+        var written: [String: [String]] = [:]
+        for net in exported["nets"]?.all("net") ?? [] {
+            for node in net.all("node") {
+                written[(node.value("ref") ?? "") + "." + (node.value("pin") ?? "")] =
+                    [net.value("name") ?? "", node.value("pinfunction") ?? "", node.value("pintype") ?? ""]
+            }
+        }
+        XCTAssertEqual(written, mine.mapValues { [$0.net, $0.function, $0.type] }, "the exported netlist's nodes")
+        XCTAssertEqual(Set((exported["components"]?.all("comp") ?? []).compactMap { $0.value("ref") }), Set(kicad.components.keys))
         var (named, sameName, groups) = (0, 0, 0)
         for (pad, pin) in mine {
             guard let other = theirs[pad] else { continue }

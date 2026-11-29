@@ -517,6 +517,19 @@ extension Circuit {
         return ("\(prefix)\(n)" + (definition.unitCount > 1 ? KiCadSymbol.unitLetters(1) : ""), 1)
     }
 
+    /// A name for a part that comes without one (a copy, pasted or duplicated): its symbol's reference letters, the
+    /// lowest number whose package has no such unit yet, and its unit's letter (a copy of U1B where U1 is whole is U2B)
+    func partName(for element: Element) -> String {
+        guard let part = element.part else { return uniqueName(for: .part) }
+        let (prefix, suffix) = (part.referencePrefix, part.unitSuffix)
+        let names = Set(elements.map(\.name))
+        // the references of everything else: other kinds' names, and other symbols' packages
+        let taken = Set(elements.filter { $0.kind != .part || $0.part?.libraryID != part.libraryID }.map(\.packageReference))
+        var n = 1
+        while names.contains("\(prefix)\(n)\(suffix)") || taken.contains("\(prefix)\(n)") { n += 1 }
+        return "\(prefix)\(n)\(suffix)"
+    }
+
     /// A part of `definition` at `position`, its symbol's x axis along `direction` (to the right by default), named
     /// as `nextUnit` names it. Returns its id.
     @discardableResult
