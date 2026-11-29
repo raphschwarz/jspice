@@ -57,7 +57,7 @@ extension BoardDRC {
             let zones = notAllowed("copperpour"), footprints = notAllowed("footprints")
             guard tracks || vias || pads || zones || footprints else { return }
             let name = node.value("name") ?? ""
-            let ref = reference.map { $0.isEmpty ? "<no reference designator>" : $0 }
+            let ref = reference.map(DesignRuleEngine.describeRef)
             let ruleName = name.isEmpty ? (ref.map { "keepout area of \($0)" } ?? "keepout area")
                 : (ref.map { "keepout area '\(name)' of \($0)" } ?? "keepout area '\(name)'")
             let outline = BoardWorld.zoneOutline(node)

@@ -13,6 +13,23 @@ import Foundation
 /// classes and keepout areas, and the rules of the user's own (a .kicad_dru), each constraint type's in order, and
 /// how EvalRules resolves which constraint applies to an item, or to two
 final class DesignRuleEngine {
+    /// KiCad's DescribeRef (common.cpp): a footprint's reference as a keepout area's rule names it, escaped as HTML
+    static func describeRef(_ ref: String) -> String {
+        if ref.isEmpty { return "<i>unannotated footprint </i>" }
+        var out = ""
+        for c in ref {
+            switch c {
+            case "\"": out += "&quot;"
+            case "'": out += "&apos;"
+            case "&": out += "&amp;"
+            case "<": out += "&lt;"
+            case ">": out += "&gt;"
+            default: out.append(c)
+            }
+        }
+        return out
+    }
+
     /// What the implicit rules take from the board's design settings (BOARD_DESIGN_SETTINGS)
     struct Setup {
         var minClearance = 0
@@ -217,7 +234,7 @@ final class DesignRuleEngine {
         rules += itemRules
         // 5) keepout areas
         for zone in keepouts where zone.isKeepoutZone {
-            let ref = zone.parentFootprint.map { $0.reference.isEmpty ? "<no reference designator>" : $0.reference }
+            let ref = zone.parentFootprint.map { DesignRuleEngine.describeRef($0.reference) }
             let name = zone.zoneName.isEmpty ? (ref.map { "keepout area of \($0)" } ?? "keepout area")
                 : (ref.map { "keepout area '\(zone.zoneName)' of \($0)" } ?? "keepout area '\(zone.zoneName)'")
             let r = implicitRule(name, .keepout)
