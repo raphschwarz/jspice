@@ -1017,6 +1017,31 @@ Each tuning kept is a tuning pattern in the board as KiCad keeps one (`TuningPat
 rounded ones among them: the arcs the port puts on go into the board file as KiCad writes arc tracks (start, mid,
 end, width, layer, net, uuid), and KiCad's DRC reads them and finds nothing wrong with them.
 
+- `symbols.py`: KiCad's own reading of its symbol libraries, for `KiCadKit`'s symbols (`Symbol.swift`, `SymbolFormat.swift`,
+  `SymbolGraphics.swift`, `SymbolLibrary.swift`). `symbols.py svg LIBRARY.kicad_sym` has `kicad-cli sym export svg` draw
+  every unit and body style of every symbol and prints what each drawing holds: its lines, circles and arcs with their
+  points, and its texts with where KiCad anchors them (the strokes of KiCad's stroke font are left out).
+  `symbols.py resave` has KiCad read a library and save it (`kicad-cli sym upgrade --force`). `SymbolLibraryTests`
+  (`KiCadKitTests`) checks, for each library, that the port's symbols written back are KiCad's re-saved file byte for
+  byte, and that the port draws each unit as KiCad does: the same lines (the body's, the pins' and their decorations'),
+  circles and arcs at the same points, each pin's name and number and each text of the body where KiCad anchors it.
+  (KiCad's SVG leaves out rectangles of no width or height, draws an arc from a centre and angles of its own working
+  out, so that its ends are the file's only to some microns, and sets a stacked pin's numbers one to a line between
+  braces, where the port writes the number as the symbol has it: those are compared as far as they go.) It checks a
+  few libraries by default; `JSPICE_SYMBOL_LIBRARIES=all` (or a list of names) checks every one installed. Its fixture,
+  `Tests/KiCadKitTests/Fixtures/symbols.kicad_sym` with KiCad's drawings in `symbols.json`, is a few stock symbols
+  saved and drawn by KiCad, for the same checks where KiCad is not installed.
+- `parts.py`: KiCad's own reading of a board and a schematic of parts without simulation models, for
+  `GenericPartKiCadTests` (`CircuitKitTests`). `parts.py pads BOARD.kicad_pcb` prints each footprint's reference,
+  value, footprint and path and each pad's net as KiCad's pcbnew reads the board; the test makes a board from a
+  schematic of KiCad symbols (connectors, a dual op-amp placed unit by unit, QFNs with exposed pads and stacked pins,
+  a chip with a pin number given twice, one with pins not to be connected, a part of the user's own with a hidden
+  power pin) and checks that every pad is on its pin's net, then has `kicad-cli pcb drc` check the board.
+  `parts.py netlist SCHEMATIC.kicad_sch` has `kicad-cli sch export netlist` export a schematic's netlist; the test
+  writes the same schematic as a KiCad schematic (its symbols embedded, a label or wire where JSpice has one, a
+  no-connect flag on each pin JSpice leaves free) and checks JSpice's netlist against KiCad's: the same parts, the
+  same pads together on each net under the same name, the same pin functions and types.
+
 CI (`.github/workflows/kicad.yml`) builds them and checks the port against 2000 geometry cases of each kind (with
 arcs too), 2000 clipper cases of each kind, 1000 random router boards, 400 random boards with routes that shove, 400
 random boards with tracks and vias dragged, 100 random boards with differential pairs, 200 random boards with arc

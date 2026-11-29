@@ -181,7 +181,13 @@ public enum PCBSync {
         let indices = circuit.elements.indices.filter { ids.contains(circuit.elements[$0].id) }
         switch change {
         case .reference(_, let from, let to):
-            if indices.count == 1 && circuit.elements[indices[0]].name == from {
+            if !indices.isEmpty, indices.allSatisfy({ circuit.elements[$0].kind == .part }) {
+                // a part without a model: each of its units is named for the package and its unit (U1A, U1B)
+                let names = indices.map { to + (circuit.elements[$0].part?.unitSuffix ?? "") }
+                let others = Set(circuit.elements.indices.filter { !indices.contains($0) }.map { circuit.elements[$0].name })
+                guard others.isDisjoint(with: names) else { return ["\(to) is already a part's name: \(from) keeps its own"] }
+                for (i, name) in zip(indices, names) { circuit.elements[i].name = name }
+            } else if indices.count == 1 && circuit.elements[indices[0]].name == from {
                 guard !circuit.elements.contains(where: { $0.name == to }) else { return ["\(to) is already a part's name: \(from) keeps its own"] }
                 circuit.elements[indices[0]].name = to
             } else {
@@ -197,7 +203,15 @@ public enum PCBSync {
             }
             return unread
         case .footprint(let parts, _, _, let to):
-            for id in parts { design.footprints[id.uuidString] = to }
+            for id in parts {
+                if let i = circuit.index(of: id), circuit.elements[i].kind == .part {
+                    // a part without a model keeps its footprint itself
+                    circuit.elements[i].part?.footprint = to
+                    design.footprints[id.uuidString] = nil
+                } else {
+                    design.footprints[id.uuidString] = to
+                }
+            }
         case .doNotPopulate(let parts, _, let dnp):
             for id in parts { if dnp { design.doNotPopulate.insert(id.uuidString) } else { design.doNotPopulate.remove(id.uuidString) } }
         case .removed:
@@ -209,6 +223,11 @@ public enum PCBSync {
     /// Gives a part the value KiCad's board names ("4k7", "100n", "2N3906", "TL082"); false if it means nothing for it
     public static func setValue(_ text: String, of element: inout Element) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if element.kind == .part {
+            // a part without a model: its value is whatever the board calls it
+            element.part?.value = trimmed
+            return element.part != nil
+        }
         func number(_ key: String) -> Bool {
             guard let v = SI.parse(trimmed.split(separator: " ").first.map(String.init) ?? trimmed), v > 0 else { return false }
             element.params[key] = v

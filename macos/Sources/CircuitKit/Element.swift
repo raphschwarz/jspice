@@ -100,6 +100,9 @@ public enum ElementKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case jack, regulator
     /// A block (a circuit used as one part) and the ports that are its pins
     case port, block
+    /// A part with no simulation model (a connector, a sensor, any chip), drawn as its KiCad symbol or as a box of
+    /// the user's own: its pins are open circuits, and it goes to the board with its footprint (see `PartDefinition`)
+    case part
 
     public var id: String { rawValue }
 }
@@ -293,6 +296,7 @@ extension ElementKind {
         case .vuMeter: return "VU Meter"
         case .port: return "Port"
         case .block: return "Block"
+        case .part: return "Part"
         }
     }
 
@@ -344,6 +348,7 @@ extension ElementKind {
         case .vuMeter: return "M"
         case .port: return "PORT"
         case .block: return "X"
+        case .part: return "U"
         }
     }
 
@@ -372,7 +377,7 @@ extension ElementKind {
         case .analogEngine: return .audio
         case .footswitch, .jack: return .switches
         case .regulator: return .sources
-        case .port, .block: return .blocks
+        case .port, .block, .part: return .blocks
         }
     }
 
@@ -412,7 +417,7 @@ extension ElementKind {
         case .behavioralSource: return nil
         case .probe: return "o"
         case .ammeter: return "x"
-        case .loopProbe, .speaker, .port, .block: return nil
+        case .loopProbe, .speaker, .port, .block, .part: return nil
         case .microphone, .electretMic, .pickup, .instrumentationAmp, .lineReceiver, .lineDriver, .audioPowerAmp, .compander,
              .toneControl, .levelDetector, .springReverb, .agcPreamp, .barGraphDriver, .balancedCable, .vuMeter, .balancedModulator,
              .mixerOscillator, .tappedTransformer, .functionGenerator, .nortonAmp, .bbdClock, .multiTapDelay, .effectsProcessor,
@@ -488,12 +493,13 @@ extension ElementKind {
     public var isAxisAligned: Bool {
         isTransistor || self == .opAmp || self == .ota || self == .potentiometer || self == .timer555 || self == .analogSwitch
             || self == .multiplier || self == .delayLine || self == .vactrol || isModule || self == .comparator || isMicrocontroller
-            || isLogic || self == .block || isTube || self == .transformer || audioChipPackage != nil
+            || isLogic || self == .block || self == .part || isTube || self == .transformer || audioChipPackage != nil
     }
 
     /// Parts offered in the library and the quick-add palette: a block is placed from the blocks the user has saved
-    /// (a behavioural source comes from a netlist, with its expression, until one can be typed in)
-    public var isPlaceable: Bool { self != .block && self != .behavioralSource }
+    /// (a behavioural source comes from a netlist, with its expression, until one can be typed in); a part without a
+    /// simulation model is placed from KiCad's symbol libraries or from the parts the user has made
+    public var isPlaceable: Bool { self != .block && self != .behavioralSource && self != .part }
 
     /// Parts that can be mirrored across their axis
     public var canFlip: Bool { isAxisAligned }
@@ -515,7 +521,7 @@ extension ElementKind {
         switch self {
         case .ground: return ["gnd"]
         case .netLabel, .port: return ["net"]
-        case .block: return []
+        case .block, .part: return []
         case .dcVoltage, .acVoltage, .squareVoltage, .noiseVoltage, .currentSource, .keyboardPitch, .keyboardGate, .audioInput:
             return ["minus", "plus"]
         case .diode, .zener, .led: return ["anode", "cathode"]
@@ -615,7 +621,7 @@ extension ElementKind {
 
     public var params: [ParamSpec] {
         switch self {
-        case .wire, .ground, .netLabel, .toggleSwitch, .pushButton, .probe, .ammeter, .loopProbe, .block:
+        case .wire, .ground, .netLabel, .toggleSwitch, .pushButton, .probe, .ammeter, .loopProbe, .block, .part:
             return []
         case .port:
             return [.choice("side", "Side of the block", ["Where it is drawn", "Left (input)", "Right (output)"])]
@@ -1016,6 +1022,8 @@ public struct Element: Identifiable, Codable, Hashable, Sendable {
     public var block: BlockDefinition?
     /// An audio input part's sound
     public var audio: AudioClip?
+    /// A part without a simulation model: its symbol, and its value and footprint
+    public var part: PartDefinition?
 
     public init(id: UUID = UUID(), kind: ElementKind, name: String = "", a: GridPoint, b: GridPoint,
                 params: [String: Double] = [:], closed: Bool = false, flipped: Bool = false) {
@@ -1043,6 +1051,7 @@ public struct Element: Identifiable, Codable, Hashable, Sendable {
         firmware = try container.decodeIfPresent(Data.self, forKey: .firmware)
         block = try container.decodeIfPresent(BlockDefinition.self, forKey: .block)
         audio = try container.decodeIfPresent(AudioClip.self, forKey: .audio)
+        part = try container.decodeIfPresent(PartDefinition.self, forKey: .part)
     }
 
     /// How the part is drawn as a box with pins down its sides: a chip's, or a block's from its ports
@@ -1052,12 +1061,12 @@ public struct Element: Identifiable, Codable, Hashable, Sendable {
 
     /// Names of the terminals, in the order of `posts`: the kind's, or a block's ports'
     public var terminalNames: [String] {
-        kind == .block ? (block?.terminalNames ?? []) : kind.terminalNames
+        kind == .block ? (block?.terminalNames ?? []) : kind == .part ? (part?.terminalNames ?? []) : kind.terminalNames
     }
 
     /// Length in grid units of a part whose size is fixed
     public var fixedLength: Int? {
-        kind == .block ? chipPackage?.length : kind.fixedLength
+        kind == .block ? chipPackage?.length : kind == .part ? 1 : kind.fixedLength
     }
 
     /// A parameter value, falling back to the kind's default
@@ -1152,6 +1161,8 @@ public struct Element: Identifiable, Codable, Hashable, Sendable {
             return [a - perpendicular, a + perpendicular, b, biasInput]
         case .timer555:
             return timerPins
+        case .part:
+            return partPins
         case .atmega328p, .atmega2560, .attiny85, .rp2040, .stm32f405, .stm32f373, .stm32f103, .flipFlop, .decadeCounter, .binaryCounter, .shiftRegister, .shiftIn, .ledDriver, .analogMux, .analogSelector, .pll, .dac, .dualDac, .spiAdc, .i2cDac, .i2sDac,
              .codec, .cvDac, .block:
             return packagePins

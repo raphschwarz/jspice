@@ -19,10 +19,12 @@ public struct NetlistPart: Sendable {
     public var block: BlockDefinition?
     /// An audio input's sound
     public var audio: AudioClip?
+    /// A part without a simulation model: its symbol, value and footprint
+    public var part: PartDefinition?
 
-    /// Names of the terminals: the kind's, or a block's ports'
+    /// Names of the terminals: the kind's, a block's ports', or a part's pins' numbers
     public var terminalNames: [String] {
-        kind == .block ? (block?.terminalNames ?? []) : kind.terminalNames
+        kind == .block ? (block?.terminalNames ?? []) : kind == .part ? (part?.terminalNames ?? []) : kind.terminalNames
     }
 
     public init(kind: ElementKind, name: String = "", params: [String: Double] = [:], flipped: Bool = false,
@@ -108,6 +110,7 @@ public enum NetlistLayout {
         case .ground: (a, b) = (p(5, 4), p(5, 5))
         case .netLabel, .port: (a, b) = (p(5, 4), p(6, 4))
         case .block: (a, b) = (p(5, 1), p(5, 1 + (part.block?.chipPackage.length ?? 2)))
+        case .part: (a, b) = (p(5, 4), p(6, 4))
         default: (a, b) = (p(3, 4), p(7, 4))
         }
         var params = part.params
@@ -115,6 +118,7 @@ public enum NetlistLayout {
         var element = Element(kind: part.kind, name: part.name, a: a, b: b, params: params, flipped: part.flipped)
         element.block = part.block
         element.audio = part.audio
+        element.part = part.part
         return element
     }
 
@@ -187,7 +191,12 @@ public enum NetlistExtractor {
             return topology.elementNodes[index].prefix(circuit.elements[index].terminalNames.count)
         }
         let isPart: (Element) -> Bool = { ![.wire, .ground, .netLabel].contains($0.kind) }
-        var names: [Int: String] = [0: "GND"]
+        // a circuit with no ground and no source to take one from (parts wired for a board, not yet for a simulation)
+        // has no ground net: the simulation's reference is then any terminal, which is not the board's GND
+        let grounded = circuit.elements.contains {
+            $0.kind == .ground || ($0.kind == .netLabel && Topology.isGroundName($0.name)) || $0.kind.isVoltageSource || $0.kind == .block
+        }
+        var names: [Int: String] = grounded ? [0: "GND"] : [:]
         var taken: Set<String> = ["GND"]
         func name(_ node: Int, _ candidate: String) {
             guard names[node] == nil, !candidate.isEmpty, !taken.contains(candidate) else { return }
@@ -225,7 +234,7 @@ public enum NetlistExtractor {
             var connections: [String: String] = [:]
             for (t, node) in nodes(of: i).enumerated() {
                 // a terminal alone on its node is not connected to anything
-                if node != 0 && (terminalsOnNode[node] ?? 0) < 2 && names[node] == nil && !labelled.contains(node) { continue }
+                if (node != 0 || !grounded) && (terminalsOnNode[node] ?? 0) < 2 && names[node] == nil && !labelled.contains(node) { continue }
                 if names[node] == nil {
                     while taken.contains("N\(counter)") { counter += 1 }
                     name(node, "N\(counter)")
@@ -238,6 +247,7 @@ public enum NetlistExtractor {
             part.firmware = element.firmware
             part.block = element.block
             part.audio = element.audio
+            part.part = element.part
             parts.append(part)
         }
         var wires: [UUID: String] = [:]

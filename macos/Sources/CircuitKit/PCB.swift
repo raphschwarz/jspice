@@ -182,6 +182,12 @@ public enum PCBNetlistBuilder {
         var types: [String: (function: String, type: String)]
         var pads: [String]
         var parts: [UUID]
+        /// Each pad's net's name where nothing else names it, for a part whose pins have names: KiCad's
+        /// Net-(U1A-VBUS), and unconnected-(U1A-NC-Pad4) for the pad left free
+        var defaultNets: [String: (net: String, free: String)] = [:]
+        /// Pads of pins that are not drawn and so can be neither wired nor marked not connected: each alone on a net
+        /// named as KiCad names a pin's net
+        var dangling: Set<String> = []
     }
 
     /// The board netlist of `circuit`, as `design` (the circuit's own by default) would have it
@@ -193,7 +199,7 @@ public enum PCBNetlistBuilder {
         let plan = Breadboard.plan(circuit, packing: packing)
         let elements = Dictionary(circuit.elements.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var drafts: [Draft] = []
-        var used = Set(plan.parts.map(\.name) + plan.packs.map(\.name))
+        var used = Set(plan.parts.map(\.name) + plan.packs.map(\.name) + plan.generic.compactMap { $0.part?.reference(of: $0.name) })
         func fresh(_ prefix: String, key: String) -> String {
             if let kept = design.references[key], !kept.isEmpty, !used.contains(kept) {
                 used.insert(kept)
@@ -289,6 +295,8 @@ public enum PCBNetlistBuilder {
         var polarity: [String: String] = [:]
         var ratings: [String: Double] = [:]
         var notes = plan.supplyNotes
+        /// Nets joined inside a part (its jumper pin groups)
+        var joined: [(String, String)] = []
         for part in plan.twoLead {
             let partID = id(part)
             let terminals = part.kind.terminalNames
@@ -348,6 +356,40 @@ public enum PCBNetlistBuilder {
             add(reference: part.name, value: value, footprint: footprint([partID], fp), description: part.kind.displayName,
                 ids: [partID], nets: pins, parts: [partID], fields: fields)
         }
+        // parts without a simulation model: each package (the parts that are its units) on its own footprint, its
+        // pads on the nets of the pins of their numbers, as KiCad's netlist has them (NETLIST_EXPORTER_XML)
+        var packages: [(key: String, units: [NetlistPart])] = []
+        for part in plan.generic {
+            guard let definition = part.part else { continue }
+            let key = definition.reference(of: part.name) + "|" + definition.libraryID
+            if let k = packages.firstIndex(where: { $0.key == key }) { packages[k].units.append(part) } else { packages.append((key, [part])) }
+        }
+        for package in packages {
+            let units = package.units.sorted { ($0.part?.unit ?? 1) < ($1.part?.unit ?? 1) }
+            guard let definition = units.first?.part, let firstName = units.first?.name else { continue }
+            let reference = definition.reference(of: firstName)
+            let ids = units.map(id)
+            let pads = PartDefinition.pads(of: units, reference: reference, boardNet: boardNet)
+            let pins = pads.pins
+            notes += pads.notes
+            joined += pads.joined
+            var fields = definition.symbol.fields.filter { !$0.isMandatory && !$0.name.hasPrefix("ki_") }.map { ($0.name, $0.text) }
+            fields.removeAll { $0.0 == "LCSC" && ids.contains { design.partNumbers[$0.uuidString]?.isEmpty == false } }
+            add(reference: reference, value: definition.value.isEmpty ? definition.symbol.name : definition.value,
+                footprint: footprint(ids, definition.footprint), description: definition.symbol.summary, ids: ids, nets: pins, parts: ids, fields: fields)
+            drafts[drafts.count - 1].component.fields[0].value = definition.datasheet
+            drafts[drafts.count - 1].defaultNets = pads.defaults
+            drafts[drafts.count - 1].dangling = pads.dangling
+            if definition.symbol.excludedFromBoard { drafts[drafts.count - 1].component.excludeFromBoard = true }
+            drafts[drafts.count - 1].component.excludeFromBOM = definition.symbol.excludedFromBOM
+            drafts[drafts.count - 1].component.excludeFromPositionFiles = definition.symbol.excludedFromPositionFiles
+            if definition.unitCount > 1 {
+                drafts[drafts.count - 1].component.units = (1...definition.unitCount).map { u in
+                    PCBNetlist.Unit(name: KiCadSymbol.unitLetters(u),
+                                    pins: definition.symbol.items.filter { $0.unit == u && $0.bodyStyle <= 1 }.compactMap(\.pin).flatMap(\.padNumbers))
+                }
+            }
+        }
         // off the board: supplies, then sources, speakers and modules, each on a pin header
         for supply in plan.wiredSupplies {
             let key = KiCadNetlist.uuid("supply " + supply.net)
@@ -372,10 +414,33 @@ public enum PCBNetlistBuilder {
         func isUnnamed(_ net: String) -> Bool {
             net.count > 1 && net.first == "N" && net.dropFirst().allSatisfy(\.isNumber) && !named.contains(net)
         }
+        // (nets joined inside a part are one net: the one named, else the first)
+        var alias: [String: String] = [:]
+        func resolved(_ net: String) -> String {
+            var (net, steps) = (net, 0)
+            while let next = alias[net], steps < 64 { (net, steps) = (next, steps + 1) }
+            return net
+        }
+        for (a, b) in joined {
+            let (ra, rb) = (resolved(a), resolved(b))
+            guard ra != rb else { continue }
+            if isUnnamed(rb) && !isUnnamed(ra) { alias[rb] = ra } else { alias[ra] = rb }
+        }
+        if !alias.isEmpty {
+            for k in drafts.indices { drafts[k].nets = drafts[k].nets.mapValues(resolved) }
+        }
         var firstPad: [String: (ref: String, pad: String)] = [:]
+        var padNames: [String: [String: (net: String, free: String)]] = [:]
+        for draft in drafts where !draft.defaultNets.isEmpty { padNames[draft.component.reference] = draft.defaultNets }
         for draft in drafts where !draft.component.excludeFromBoard {
             for (pad, net) in draft.nets where isUnnamed(net) {
                 let candidate = (ref: draft.component.reference, pad: pad)
+                // a pin with a name of its own names the net before one known by its pad alone, as KiCad chooses
+                if let current = firstPad[net], let prefers = PartDefinition.prefers(padNames[candidate.ref]?[candidate.pad]?.net,
+                                                                                      to: padNames[current.ref]?[current.pad]?.net) {
+                    if prefers { firstPad[net] = candidate }
+                    continue
+                }
                 if let current = firstPad[net] {
                     let r = candidate.ref.localizedStandardCompare(current.ref)
                     if r == .orderedAscending || (r == .orderedSame && candidate.pad.localizedStandardCompare(current.pad) == .orderedAscending) {
@@ -387,7 +452,7 @@ public enum PCBNetlistBuilder {
             }
         }
         func boardName(_ net: String) -> String {
-            isUnnamed(net) ? firstPad[net].map { "Net-(\($0.ref)-Pad\($0.pad))" } ?? net : boardNet(net)
+            isUnnamed(net) ? firstPad[net].map { padNames[$0.ref]?[$0.pad]?.net ?? "Net-(\($0.ref)-Pad\($0.pad))" } ?? net : boardNet(net)
         }
         var components: [PCBNetlist.Component] = []
         var parts: [String: [UUID]] = [:]
@@ -398,10 +463,13 @@ public enum PCBNetlistBuilder {
                 if let net = draft.nets[pad] {
                     let name = boardName(net)
                     component.pins[pad] = PCBNetlist.Pin(net: name, function: function, type: type)
+                } else if draft.dangling.contains(pad), let own = draft.defaultNets[pad]?.net {
+                    component.pins[pad] = PCBNetlist.Pin(net: own, function: function, type: type)
                 } else {
                     // a pin left free: on a net of its own, as KiCad's schematic puts it
-                    component.pins[pad] = PCBNetlist.Pin(net: "unconnected-(\(component.reference)-Pad\(pad))", function: function,
-                                                         type: type + "+no_connect")
+                    // (a pin of the not-connected type is its own mark: KiCad's netlist adds none to its type)
+                    component.pins[pad] = PCBNetlist.Pin(net: draft.defaultNets[pad]?.free ?? "unconnected-(\(component.reference)-Pad\(pad))",
+                                                         function: function, type: type == "no_connect" ? type : type + "+no_connect")
                 }
             }
             components.append(component)
@@ -416,6 +484,6 @@ public enum PCBNetlistBuilder {
         design.references = references
         return Result(netlist: PCBNetlist(components: components), design: design, notes: notes,
                       unassigned: components.filter { $0.footprint.isEmpty && !$0.excludeFromBoard }.map(\.reference), parts: parts,
-                      wireNets: plan.wireNets.mapValues(boardName))
+                      wireNets: plan.wireNets.mapValues { boardName(resolved($0)) })
     }
 }

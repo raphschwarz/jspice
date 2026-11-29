@@ -205,6 +205,7 @@ public enum SchematicLayout {
         let firmware: Data?
         let block: BlockDefinition?
         let audio: AudioClip?
+        let generic: PartDefinition?
         var connections: [Int: String]
         var role = Role.orphan
         var a: GridPoint?
@@ -226,11 +227,14 @@ public enum SchematicLayout {
             firmware = part.firmware
             block = part.block
             audio = part.audio
+            generic = part.part
             self.connections = connections
         }
 
-        /// The terminals' names: the kind's, or a block's ports'
-        var terminalNames: [String] { kind == .block ? (block?.terminalNames ?? []) : kind.terminalNames }
+        /// The terminals' names: the kind's, a block's ports', or a part's pins' numbers
+        var terminalNames: [String] {
+            kind == .block ? (block?.terminalNames ?? []) : kind == .part ? (generic?.terminalNames ?? []) : kind.terminalNames
+        }
 
         /// A chip's or a block's box
         var package: ChipPackage? { kind == .block ? block?.chipPackage : kind.chipPackage }
@@ -259,6 +263,7 @@ public enum SchematicLayout {
             element.firmware = firmware
             element.block = block
             element.audio = audio
+            element.part = generic
             return element
         }
 

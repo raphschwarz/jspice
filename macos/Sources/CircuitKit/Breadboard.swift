@@ -625,6 +625,9 @@ public enum Breadboard {
         var inline: [NetlistPart] = []
         /// Sources, speakers, modules, tubes: wired from off the board
         var off: [NetlistPart] = []
+        /// Parts without a simulation model (KiCad symbols, the user's own): each on its own footprint on a printed
+        /// circuit board
+        var generic: [NetlistPart] = []
 
         /// How many legs, wires and supply pins a net has
         func uses(_ net: String) -> Int {
@@ -729,6 +732,9 @@ public enum Breadboard {
                 plan.inline.append(part)
             case .wire, .ground, .netLabel, .port, .block, .probe:
                 break
+            case .part:
+                // a part without a model: on the board with its own footprint (PCBNetlistBuilder), not on a breadboard
+                plan.generic.append(part)
             default:
                 plan.off.append(part)
             }
