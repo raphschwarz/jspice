@@ -79,7 +79,8 @@ public struct PlaceFile {
             }
             if fp.attributes.contains("exclude_from_pos_files") { continue }
             if onlySMD && !fp.attributes.contains("smd") { continue }
-            if excludeThroughHole && fp.pads.contains(where: { $0.pad.attribute == .pth }) { continue }
+            // (FOOTPRINT::HasThroughHolePads: a pad that is not a surface mount one)
+            if excludeThroughHole && fp.pads.contains(where: { $0.pad.attribute != .smd }) { continue }
             if excludeDNP && fp.dnp { continue }
             if excludeBOM && fp.attributes.contains("exclude_from_bom") { continue }
             let texts = BoardText.FootprintTexts(fp.node)

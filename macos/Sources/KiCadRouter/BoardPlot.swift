@@ -29,8 +29,8 @@ public struct BoardPlotOptions: Sendable {
     public var useAuxOrigin = false
     public var sketchPadsOnFabLayers = false
     public var hideDNPFootprintsOnFabLayers = false
-    public var sketchDNPFootprintsOnFabLayers = true
-    public var crossoutDNPFootprintsOnFabLayers = true
+    public var sketchDNPFootprintsOnFabLayers = false
+    public var crossoutDNPFootprintsOnFabLayers = false
     public var sketchPadLineWidth = BoardWorld.iuScaled(0.1)
     /// Unplated holes' pads no bigger than their holes left off copper (set for a copper layer)
     var skipNPTHPads = false

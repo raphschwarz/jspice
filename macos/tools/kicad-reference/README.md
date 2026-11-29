@@ -284,6 +284,29 @@ are under KiCad's license, the GNU General Public License version 3 or later (se
   board is (its zones not refilled), errors and warnings, next to it as `BOARD.drc` (JSON, its date taken out).
   `DRCTests` checks the port's DRC (`BoardDRC`) against it: the same violations of the checks it makes, between the
   same items, in the same words. The boards of `Tests/KiCadRouterTests/Fixtures/boards` have theirs.
+- `fabrication.py`: kicad-cli's fabrication files of boards (`fabrication.py BOARD.kicad_pcb...`), made with the
+  options JSpice's fabrication package asks for: its Gerbers of the copper layers, solder mask, silkscreen, paste and
+  the edge (`pcb export gerbers --subtract-soldermask --check-zones`, the zones filled first) with their job file, its
+  Excellon drill files (`pcb export drill`, millimetres, decimal) and its position file (`pcb export pos`, CSV, both
+  sides, without the parts not fitted), next to each board as `BOARD.fabrication` (JSON): KiCad's name for its build,
+  whether the Gerbers have Protel extensions and the drill files are apart (one board in four, by its name, is made
+  JLCPCB's way: Protel extensions and one drill file), and each file's name and text, the lines that say when it was
+  made left out (a Gerber's `%TF.CreationDate` and `G04 Created by KiCad`, a drill file's `; DRILL file` and
+  `; #@! TF.CreationDate`, the job file's `CreationDate`: the only lines that differ between two runs of kicad-cli
+  on one board). It runs kicad-cli on a copy of the board, with its project and rules, so that nothing is left beside
+  it. `FabricationTests` checks the port's writers (`BoardFabrication`: `GerberPlotter`, `GerberJobFile`,
+  `ExcellonWriter`, `PlaceFile`, on its own teardrops and zone fills) against it: the same files, byte for byte.
+  `fabrication.py --boards DIR COUNT [SEED]` writes boards of what the other random boards do not have (blind, buried
+  and micro vias between every pair of layers, vias tented on one side, oval holes turned, unplated holes with and
+  without copper, pads of every shape with offsets and solder mask and paste margins of their own, their footprints'
+  and the board's, pads' fabrication properties and pin functions, footprints on the back at odd angles, not fitted and
+  left out of the position files, texts of every justification, mirrored, of several lines, bold and italic, on
+  silkscreen and copper, tracks and drawings on copper with solder mask openings, rounded rectangles, curves, a
+  dimension, a revision with characters a Gerber file reserves, a zone), each read and saved by KiCad, with their
+  `.fabrication` files. `Tests/KiCadRouterTests/Fixtures/fabrication` holds `--boards ... 8 20261129`'s, and three
+  of the other fixtures' boards with theirs: `teardrops`' random-74-25 (teardrops made again before the fill),
+  `regressions`' edited-95-13 (a rules file, custom pads, a rectangle of no height) and `flashing`'s flashing.kicad_pcb
+  (pads and vias kept only on the layers connected to them).
 - `placed.py`: boards' texts and footprints as KiCad reads them (`placed.py BOARD.kicad_pcb...`, JSON on standard
   output): each text's words, layer, place, angle, size, pen, bold, italic, kept upright, mirrored and
   justification, beside what KiCad's Add Text gives a new text on its layer by the board's project, and each
@@ -1004,4 +1027,5 @@ worlds, routes on them that walk round, mark and shove, drags, footprints and tr
 KiCad's DRC on the port's routes), 10 with pairs (`boards.py --pairs`, pairs routed on them) and 20 with arc tracks (`boards.py --arcs`:
 their worlds, routes in every corner mode and drags on them); two in three of the 100 boards get random rules
 (`rules.py`) before KiCad checks and fills them, which `DRCTests`, `FillTests` and `BoardRoutingTests` then check the
-port by; each run has a new seed, the run number, which the names a failure reports carry.
+port by, and kicad-cli makes the 100 boards' fabrication files (`fabrication.py`), which `FabricationTests` checks the
+port's by; each run has a new seed, the run number, which the names a failure reports carry.
