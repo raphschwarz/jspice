@@ -272,12 +272,20 @@ extension BoardDRC {
 
     /// A text or a field: its strokes (nil for one the port does not make, and for one with no layer). A text KiCad
     /// has and the port does not make (a knockout text, one in another font, variables or expressions it cannot
-    /// resolve), hidden or not, is named in `unsupported`: KiCad's DRC checks it all the same (a disallow rule's)
+    /// resolve) is named in `unsupported`: KiCad's DRC checks it all the same. A hidden one only where the user's
+    /// rules have disallow or assertion constraints, the only checks that take hidden texts
     func silkText(_ node: SExpr, footprint fp: SExpr?, index: Int?, kind: BoardItem.Kind) -> BoardItem? {
         guard let layer = node.value("layer") else { return nil }
         guard let t = BoardWorld.textStrokes(node, footprint: fp, unsupported: { reason in
             let notMade = ["a knockout text", "a text in font", "variable ", "an expression", "an escaped variable"]
-            if notMade.contains(where: { reason.hasPrefix($0) }) { ruleState.board.unsupported.insert("texts the DRC does not make: " + reason) }
+            guard notMade.contains(where: { reason.hasPrefix($0) }) else { return }
+            func yes(_ n: SExpr?) -> Bool { n.map { $0.text(at: 0) == nil || $0.text(at: 0) == "yes" || $0.text(at: 0) == "true" } ?? false }
+            let hidden = fp != nil && (yes(node["hide"]) || yes(node["effects"]?["hide"])
+                                       || node.items.contains { $0.kind == .symbol && $0.text == "hide" })
+            let checked = ruleState.engine.userConstraintTypes
+            if !hidden || checked.contains(.disallow) || checked.contains(.assertion) {
+                ruleState.board.unsupported.insert("texts the DRC does not make: " + reason)
+            }
         }) else { return nil }
         let item = BoardItem(kind: kind, uuid: node.value("uuid") ?? "")
         item.footprint = index
