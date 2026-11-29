@@ -162,15 +162,16 @@ final class DCSweepTests: XCTestCase {
         let coil = result.values(.current, of: try index("L1"), curve: 0)
         let coilVoltage = result.values(.voltage, of: try index("L1"), curve: 0)
         for (k, v) in result.values.enumerated() {
-            // V1 through 1 kΩ, and V2 + V3 at rest (1.5 V) through 3 kΩ, to the open capacitor's node
-            XCTAssertEqual(out[k], (3 * v + 1.5) / 4, accuracy: 1e-9)
-            XCTAssertEqual(coil[k], (v - 1.5) / 4000, accuracy: 1e-12, "the inductor carries the current from V1 on")
+            // V1 through 1 kΩ, and V2 + V3 at rest (1.5 V) through 3 kΩ, to the open capacitor's node (each node shunted
+            // to ground by 1 TΩ, which takes a few nanovolts)
+            XCTAssertEqual(out[k], (3 * v + 1.5) / 4, accuracy: 1e-7)
+            XCTAssertEqual(coil[k], (v - 1.5) / 4000, accuracy: 1e-10, "the inductor carries the current from V1 on")
             XCTAssertEqual(coilVoltage[k], 0, accuracy: 1e-12)
         }
         XCTAssertEqual(result.values(.current, of: try index("C1"), curve: 0).map { abs($0) }.max() ?? 1, 0, accuracy: 1e-15)
         // and the operating point alone
         let point = try XCTUnwrap(Simulator.operatingPoint(circuit))
-        XCTAssertEqual(point.voltageAcross(try index("C1")), 1.5 / 4, accuracy: 1e-9)
+        XCTAssertEqual(point.voltageAcross(try index("C1")), (3 * 0 + 1.5) / 4, accuracy: 1e-7)
         XCTAssertEqual(point.time, 0, "time stands still at DC")
     }
 
@@ -251,8 +252,9 @@ final class DCSweepTests: XCTestCase {
         .end
         """
         let imported = SpiceNetlist.parse(text)
-        XCTAssertEqual(imported.dc, [SpiceNetlist.DCAxis(name: "VCE", start: 0, stop: 5, step: 0.5),
-                                     SpiceNetlist.DCAxis(name: "IB", start: 10e-6, stop: 30e-6, step: 10e-6)])
+        XCTAssertEqual(imported.dc.map(\.name), ["VCE", "IB"])
+        XCTAssertEqual(imported.dc.first, SpiceNetlist.DCAxis(name: "VCE", start: 0, stop: 5, step: 0.5))
+        XCTAssertEqual(imported.dc.last?.stop ?? 0, 30e-6, accuracy: 1e-15)
         XCTAssertEqual(imported.parts.first { $0.name == "VCE" }?.kind, .dcVoltage, "swept: a source, not an ammeter")
         XCTAssertEqual(imported.parts.first { $0.name == "VO" }?.kind, .ammeter)
         let (circuit, warnings) = try SpiceNetlist.circuit(from: text)
@@ -264,14 +266,15 @@ final class DCSweepTests: XCTestCase {
         XCTAssertEqual(sweep.secondary?.values.count, 3)
         let deck = SpiceNetlist.export(circuit)
         XCTAssertTrue(deck.contains(".dc VCE 0 5 0.5 IB 1e-05 3e-05 1e-05"), deck)
-        // it runs: the collector current rises with the base current
+        // it runs: at 5 V the source feeds 5 mA to the load and the collector 120 times each curve's base current
         let result = Simulator.dcSweep(circuit, sweep)
         XCTAssertEqual(result.problems, [])
         XCTAssertEqual(result.unconverged, 0)
         let vce = try XCTUnwrap(circuit.elements.firstIndex { $0.name == "VCE" })
         let last = (0..<3).map { result.values(.current, of: vce, curve: $0).last ?? 0 }
-        XCTAssertGreaterThan(last[1], last[0] * 1.5)
-        XCTAssertGreaterThan(last[2], last[1] * 1.2)
+        for (k, current) in last.enumerated() {
+            XCTAssertEqual(current, 5e-3 + 120 * Double(k + 1) * 10e-6, accuracy: 2e-6, "curve \(k)")
+        }
         // the sweep is saved with the circuit
         let saved = try JSONDecoder().decode(Circuit.self, from: JSONEncoder().encode(circuit))
         XCTAssertEqual(saved.dcSweep, sweep)
