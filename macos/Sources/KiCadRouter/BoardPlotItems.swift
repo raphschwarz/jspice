@@ -464,6 +464,7 @@ public final class PlotBoard {
         pad.solderPasteMargin = node["solder_paste_margin"].map { BoardWorld.iu($0, 0) }
         pad.solderPasteMarginRatio = node["solder_paste_margin_ratio"]?.number(at: 0)
         if node["padstack"] != nil { unsupported.insert("a pad's padstack") }
+        noteMachining(node)
         if let f = flashed[pad.uuid], !pad.uuid.isEmpty {
             pad.flashed = f
         } else {
@@ -472,6 +473,16 @@ public final class PlotBoard {
             pad.flashed = Set(lmsk.filter { world.flash(p, lmsk, $0) }.compactMap { names[$0].flatMap { BoardDRC.layerID($0) } })
         }
         return pad
+    }
+
+    /// A hole drilled out again from one side, or countersunk or counterbored: what the drill files say of these
+    /// (their backdrill files and comments) is not written
+    private func noteMachining(_ node: SExpr) {
+        node.walk { n in
+            if ["backdrill", "tertiary_drill", "front_post_machining", "back_post_machining"].contains(n.head ?? "") {
+                unsupported.insert("a backdrill or a hole's post-machining")
+            }
+        }
     }
 
     private func readTrack(_ node: SExpr, _ flashed: [String: Set<Int>]) -> Track {
@@ -507,6 +518,7 @@ public final class PlotBoard {
             if !t.tentedFront && t.layerSet.contains(0) { t.layerSet.insert(1) }
             if !t.tentedBack && t.layerSet.contains(2) { t.layerSet.insert(3) }
             if node["padstack"] != nil { unsupported.insert("a via's padstack") }
+            noteMachining(node)
             // (by its id, where it has one of its own)
             t.flashed = (t.uuid.isEmpty ? nil : flashed[t.uuid]) ?? t.layerSet.filter(Self.isCopper)
         } else {
