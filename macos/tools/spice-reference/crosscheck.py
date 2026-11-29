@@ -167,17 +167,56 @@ def jfet_card(p):
         words.append('BEX=%.12g' % param(p, 'bex'))
     return ' '.join(words)
 
+MOS_LEVEL_CARD = {2: [('U0', 'u0'), ('XJ', 'xj'), ('VMAX', 'vmax'), ('NFS', 'nfs'), ('DELTA', 'delta'), ('UCRIT', 'ucrit'),
+                      ('UEXP', 'uexp'), ('NEFF', 'neff')],
+                  3: [('U0', 'u0'), ('XJ', 'xj'), ('VMAX', 'vmax'), ('NFS', 'nfs'), ('DELTA', 'delta'), ('LD', 'ld'), ('THETA', 'theta'),
+                      ('ETA', 'eta'), ('KAPPA', 'kappa')]}
+
+def mosfet_size(p):
+    """The channel's width and length a MOSFET's card is written for (SpiceMOSFET.size): 1 m by 1 m for level 1, whose
+    card is the transistor's own totals; the effective ones for levels 2 and 3"""
+    if round(param(p, 'level') or 1) <= 1: return 1.0, 1.0
+    return param(p, 'w') or 1e-4, param(p, 'l') or 1e-4
+
+def mosfet_own_source(p):
+    return param(p, 'saturationCurrentS') > 0 and param(p, 'saturationCurrentS') != param(p, 'saturationCurrent')
+
 def mosfet_card(p, kind):
-    """A MOSFET's whole level-1 card (SpiceMOSFET.cardText) for a transistor with W and L of 1 m: KP is its beta, the
-    overlap capacitances per metre its own, TOX its gate oxide's capacitance"""
+    """A MOSFET's whole card (SpiceMOSFET.cardText). Level 1's is for a transistor with W and L of 1 m: KP is its beta,
+    the overlap capacitances per metre its own, TOX its gate oxide's capacitance. Levels 2 and 3 keep their channel's
+    size. Sidewall capacitances are CJSW of 1 F/m for perimeters of their own values, and a bulk-source junction with
+    its own saturation current JS of 1 A/m² for areas of the two currents."""
     t = -1 if kind == 'pmos' else 1
-    words = ['LEVEL=1', 'VTO=%.12g' % (t * param(p, 'threshold')), 'KP=%.12g' % param(p, 'beta')]
+    level = int(round(param(p, 'level') or 1))
+    w, l = mosfet_size(p)
+    words = ['LEVEL=%d' % level, 'VTO=%.12g' % (t * param(p, 'threshold')), 'KP=%.12g' % (param(p, 'beta') * l / w)]
     for name, key in [('LAMBDA', 'lambda'), ('GAMMA', 'gamma'), ('PHI', 'phi'), ('RD', 'rd'), ('RS', 'rs'),
                       ('IS', 'saturationCurrent'), ('CBD', 'cbd'), ('CBS', 'cbs'), ('PB', 'pb'), ('MJ', 'mj'), ('FC', 'fc'),
                       ('CGSO', 'cgs'), ('CGDO', 'cgd'), ('CGBO', 'cgb'), ('KF', 'kf'), ('AF', 'af')]:
-        words.append('%s=%.12g' % (name, param(p, key)))
+        if name == 'LAMBDA' and level == 3: continue
+        if name == 'IS' and mosfet_own_source(p): continue
+        over = {'CGSO': w, 'CGDO': w, 'CGBO': l, 'KF': w * l}.get(name, 1)
+        words.append('%s=%.12g' % (name, param(p, key) / over))
+    if mosfet_own_source(p): words.append('JS=1')
     if param(p, 'cox') > 0:
-        words.append('TOX=%.12g' % (3.9 * 8.854214871e-12 / param(p, 'cox')))
+        words.append('TOX=%.12g' % (3.9 * 8.854214871e-12 * w * l / param(p, 'cox')))
+    if param(p, 'cbdsw') > 0 or param(p, 'cbssw') > 0:
+        words.append('CJSW=1 MJSW=%.12g' % param(p, 'mjsw'))
+    for name, key in MOS_LEVEL_CARD.get(level, []):
+        words.append('%s=%.12g' % (name, param(p, key)))
+    if level > 1 and param(p, 'nsub') > 0:
+        words.append('NSUB=%.12g' % param(p, 'nsub'))
+    return ' '.join(words)
+
+def mosfet_instance(p):
+    """The instance line's parameters that go with the card (SpiceMOSFET.instanceText)"""
+    level = int(round(param(p, 'level') or 1))
+    w, l = mosfet_size(p)
+    words = ['L=1 W=1'] if level == 1 else ['L=%.12g W=%.12g' % (l + (2 * param(p, 'ld') if level == 3 else 0), w)]
+    if param(p, 'cbdsw') > 0 or param(p, 'cbssw') > 0:
+        words.append('PD=%.12g PS=%.12g' % (param(p, 'cbdsw'), param(p, 'cbssw')))
+    if mosfet_own_source(p):
+        words.append('AD=%.12g AS=%.12g' % (param(p, 'saturationCurrent'), param(p, 'saturationCurrentS')))
     return ' '.join(words)
 
 def saturating_inductor(n, a, b, l0, isat, fraction):
@@ -244,7 +283,8 @@ def spice_elements(parts, ac_source=None, temperature=27):
             lines.append('Q%s %s %s %s Q_%s' % (n, pin('collector'), pin('base'), pin('emitter'), n))
         elif k in ('nmos', 'pmos'):
             models.append('.model M_%s %s(%s)' % (n, k.upper(), mosfet_card(p, k)))
-            lines.append('M%s %s %s %s %s M_%s L=1 W=1' % (n, pin('drain'), pin('gate'), pin('source'), pin('source'), n))
+            bulk = pin('bulk') if param(p, 'bulk') >= 0.5 else pin('source')
+            lines.append('M%s %s %s %s %s M_%s %s' % (n, pin('drain'), pin('gate'), pin('source'), bulk, n, mosfet_instance(p)))
         elif k in ('njfet', 'pjfet'):
             models.append('.model J_%s %s(%s)' % (n, 'NJF' if k == 'njfet' else 'PJF', jfet_card(p)))
             lines.append('J%s %s %s %s J_%s' % (n, pin('drain'), pin('gate'), pin('source'), n))
@@ -386,6 +426,43 @@ TEST_NMOS = dict(threshold=2.1, beta=0.12, **{'lambda': 0.015}, rd=0.8, rs=0.5, 
 TEST_PMOS = dict(threshold=1.8, beta=0.08, **{'lambda': 0.02}, rd=1.2, rs=0.8, saturationCurrent=5e-14, cbd=60e-12, cbs=30e-12,
                  pb=0.8, mj=0.5, cgs=40e-12, cgd=12e-12, cox=80e-12, gamma=0.3, phi=0.6)
 
+# Test cards for levels 2 and 3 (made up for a 2 µm process, not any maker's): an NMOS of 50 µm by 1.7 µm (effective) on
+# 40 nm of oxide, with every parameter of its level, the sidewall capacitances and drain and source resistances; variants
+# without velocity saturation and subthreshold conduction (other branches of the equations); and a PMOS without a
+# substrate doping (no short-channel effect, no channel-length modulation from it)
+def oxide(tox, w, l):
+    """A gate's whole oxide capacitance"""
+    return 3.9 * 8.854214871e-12 / tox * w * l
+
+MOS_BODY = dict(rd=12, rs=9, saturationCurrent=3e-15, cbd=60e-15, cbs=80e-15, pb=0.85, mj=0.45, mjsw=0.3, cbdsw=40e-15,
+                cbssw=55e-15, fc=0.5, cgs=15e-15, cgd=15e-15, cgb=2e-15)
+TEST_NMOS3 = dict(MOS_BODY, level=3, threshold=0.8, beta=600e-4 * 3.9 * 8.854214871e-12 / 40e-9 * 50 / 1.7, gamma=0.65, phi=0.7,
+                  l=1.7e-6, w=50e-6, cox=oxide(40e-9, 50e-6, 1.7e-6), u0=600, nsub=1e16, xj=0.3e-6, ld=0.15e-6, vmax=1.5e5, nfs=5e10,
+                  delta=1.2, theta=0.08, eta=0.6, kappa=0.4)
+TEST_NMOS3B = dict(TEST_NMOS3, vmax=0, nfs=0)
+TEST_PMOS3 = dict(MOS_BODY, level=3, threshold=0.9, beta=2.2e-4, gamma=0.5, phi=0.65, l=3e-6, w=80e-6, cox=oxide(50e-9, 80e-6, 3e-6),
+                  u0=250, theta=0.12, eta=0.9, kappa=0.3, delta=0.8)
+TEST_NMOS2 = dict(MOS_BODY, level=2, threshold=0.8, beta=600e-4 * 3.9 * 8.854214871e-12 / 40e-9 * 50 / 1.7, gamma=0.65, phi=0.7,
+                  **{'lambda': 0}, l=1.7e-6, w=50e-6, cox=oxide(40e-9, 50e-6, 1.7e-6), u0=600, nsub=1e16, xj=0.3e-6, nfs=5e10,
+                  delta=1.2, ucrit=5e4, uexp=0.15, neff=3)
+TEST_NMOS2B = dict(TEST_NMOS2, vmax=8e4, nfs=0)
+TEST_PMOS2 = dict(MOS_BODY, level=2, threshold=0.9, beta=2.2e-4, gamma=0.5, phi=0.65, **{'lambda': 0.03}, l=3e-6, w=80e-6,
+                  cox=oxide(50e-9, 80e-6, 3e-6), u0=250, ucrit=8e4, uexp=0.1)
+
+def mos_switch(card, kind='nmos', bulk=None):
+    """A MOSFET switching 5 V into 10 kΩ, its gate driven at 5 MHz through 100 kΩ: the gate's and the bulk junctions'
+    charges; with `bulk`, its bulk a terminal of its own held at that voltage"""
+    sign = -1 if kind == 'pmos' else 1
+    parts = [
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=5 * sign),
+        P('squareVoltage', 'VG', dict(plus='in', minus='GND'), high=4 * sign, low=0, frequency=5e6, duty=0.5),
+        P('resistor', 'RG', dict(a='in', b='gate'), resistance=100_000),
+        P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=10_000)]
+    if bulk is None:
+        return parts + [P(kind, 'M1', dict(gate='gate', drain='drain', source='GND'), **card)]
+    return parts + [P('dcVoltage', 'VB', dict(plus='b', minus='GND'), voltage=bulk),
+                    P(kind, 'M1', dict(gate='gate', drain='drain', source='GND', bulk='b'), **dict(card, bulk=1))]
+
 def with_transistor(parts, name, **params):
     """The parts, with transistor `name` given these parameters instead of its own"""
     return [dict(p, params=dict(params)) if p['name'] == name else p for p in parts]
@@ -495,6 +572,22 @@ CASES = [
         P('resistor', 'RG', dict(a='in', b='gate'), resistance=1000),
         P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=1000),
         P('nmos', 'M1', dict(gate='gate', drain='drain', source='GND'), **TEST_NMOS)]),
+    dict(id='mos3-switch', note='test level-3 NMOS card switching 5 V at 5 MHz, its gate through 100 kΩ: Meyer\'s gate charges, '
+         'the overlaps, the bulk junctions with their sidewalls', duration=4e-7, probes=['drain', 'gate'],
+         parts=mos_switch(TEST_NMOS3)),
+    dict(id='mos2-switch', note='test level-2 NMOS card the same way', duration=4e-7, probes=['drain', 'gate'],
+         parts=mos_switch(TEST_NMOS2)),
+    dict(id='pmos3-switch-hot', note='test level-3 PMOS card the same way at 70 °C', duration=4e-7, probes=['drain', 'gate'],
+         temperature=70, parts=mos_switch(TEST_PMOS3, 'pmos')),
+    dict(id='mos-bulk-switch', note='the level-1 test NMOS card with sidewall capacitances and its bulk a fourth terminal held '
+         'at -2 V, switching 12 V at 50 kHz', duration=4e-5, probes=['drain', 'gate'], parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=12),
+        P('dcVoltage', 'VB', dict(plus='b', minus='GND'), voltage=-2),
+        P('squareVoltage', 'VG', dict(plus='in', minus='GND'), high=5, low=0, frequency=50_000, duty=0.5),
+        P('resistor', 'RG', dict(a='in', b='gate'), resistance=10_000),
+        P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=220),
+        P('nmos', 'M1', dict(gate='gate', drain='drain', source='GND', bulk='b'),
+          **dict(TEST_NMOS, bulk=1, cbdsw=25e-12, cbssw=15e-12, mjsw=0.3))]),
     dict(id='saturating-inductor', note='a 1 H inductor saturating at 20 mA, driven through 10 Ω by a 50 Hz sine whose flux '
          'is half again its saturation: the current peaks sharply', duration=0.06, probes=['coil'], parts=[
         P('acVoltage', 'V1', dict(plus='in', minus='GND'), amplitude=10, frequency=50),
@@ -644,6 +737,22 @@ AC_CASES = [
         P('capacitor', 'C1', dict(a='a', b='out'), capacitance=10e-9),
         P('capacitor', 'C2', dict(a='b', b='GND'), capacitance=10e-9),
         P('opAmp', 'U1', dict(minus='out', plus='b', out='out'), **TL072)]),
+    dict(id='mos3-stage', note='test level-3 NMOS card as a common-source stage, out to 1 GHz: its transconductance, output '
+         'conductance and capacitances at the operating point', source='VG', settle=2e-6, probes=['drain'], fstart=1e3, fstop=1e9,
+         parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=5),
+        P('acVoltage', 'VG', dict(plus='in', minus='GND'), amplitude=0.05, offset=1.4, frequency=1e6),
+        P('resistor', 'RG', dict(a='in', b='gate'), resistance=10_000),
+        P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=10_000),
+        P('nmos', 'M1', dict(gate='gate', drain='drain', source='GND'), **TEST_NMOS3)]),
+    dict(id='mos2-stage', note='test level-2 NMOS card the same way, its bulk a fourth terminal at -1 V', source='VG',
+         settle=2e-6, probes=['drain'], fstart=1e3, fstop=1e9, parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=5),
+        P('dcVoltage', 'VB', dict(plus='b', minus='GND'), voltage=-1),
+        P('acVoltage', 'VG', dict(plus='in', minus='GND'), amplitude=0.05, offset=1.6, frequency=1e6),
+        P('resistor', 'RG', dict(a='in', b='gate'), resistance=10_000),
+        P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=10_000),
+        P('nmos', 'M1', dict(gate='gate', drain='drain', source='GND', bulk='b'), **dict(TEST_NMOS2, bulk=1))]),
     dict(id='triode', note='12AX7 common-cathode stage: gain and the Miller roll-off', source='VIN', settle=1.0,
          probes=['plate', 'out'], fstop=1e6, parts=triode_stage(0.1)),
     dict(id='output-transformer', note='6L6GC into its output transformer: the low end from the primary inductance',
@@ -734,6 +843,18 @@ NOISE_CASES = [
          parts=mos_stage('nmos', **dict(TEST_NMOS, kf=3e-36, af=1.1))),
     dict(id='nmos-flicker-no-oxide', note='an NMOS at JSpice\'s defaults (no gate oxide given: ngspice takes 100 nm) with flicker '
          'noise (KF, AF 1)', source='VG', settle=0.001, output='drain', parts=mos_stage('nmos', kf=2e-24, af=1)),
+    dict(id='nmos3-flicker', note='the level-3 test NMOS card with flicker noise (KF, AF 1): over its channel\'s area and the '
+         'square of its oxide\'s capacitance per area', source='VG', settle=2e-6, output='drain', parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=5),
+        P('acVoltage', 'VG', dict(plus='gate', minus='GND'), amplitude=0.05, offset=1.4, frequency=1e6),
+        P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=10_000),
+        P('nmos', 'M1', dict(gate='gate', drain='drain', source='GND'), **dict(TEST_NMOS3, kf=3e-44, af=1))]),
+    dict(id='nmos2-flicker', note='the level-2 test NMOS card with flicker noise (KF, AF 1.2)', source='VG', settle=2e-6,
+         output='drain', parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=5),
+        P('acVoltage', 'VG', dict(plus='gate', minus='GND'), amplitude=0.05, offset=1.6, frequency=1e6),
+        P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=10_000),
+        P('nmos', 'M1', dict(gate='gate', drain='drain', source='GND'), **dict(TEST_NMOS2, kf=2e-43, af=1.2))]),
     dict(id='pmos-flicker-hot', note='the test PMOS card with flicker noise (KF, AF 0.9) at 70 °C', source='VG', settle=0.001,
          output='drain', temperature=70, parts=mos_stage('pmos', **dict(TEST_PMOS, kf=1e-37, af=0.9))),
 ]
@@ -834,6 +955,40 @@ DEVICE_SWEEPS = [
          params=TEST_NMOS, swept='vgs', fixed=5, start=0, stop=6, step=0.1, temperature=70),
     dict(id='pmos-vds', note='test PMOS card: currents against VDS at VGS -3 V, from its body diode through saturation',
          kind='pmos', params=TEST_PMOS, swept='vds', fixed=-3, start=1.5, stop=-10, step=-0.25),
+    dict(id='nmos3-vgs', note='level-3 test NMOS card: currents against VGS at VDS 3 V, from subthreshold (NFS) up (THETA, VMAX, '
+         'ETA, the short- and narrow-channel effects)', kind='nmos', params=TEST_NMOS3, swept='vgs', fixed=3, start=0, stop=5, step=0.1),
+    dict(id='nmos3-vds', note='level-3 test NMOS card: currents against VDS at VGS 2.5 V, from the body diode and inverse mode '
+         'through the linear region into saturation (KAPPA\'s channel-length modulation)', kind='nmos', params=TEST_NMOS3,
+         swept='vds', fixed=2.5, start=-1, stop=8, step=0.25),
+    dict(id='nmos3-vds-weak', note='level-3 test NMOS card: currents against VDS in subthreshold, at VGS 0.7 V', kind='nmos',
+         params=TEST_NMOS3, swept='vds', fixed=0.7, start=-0.5, stop=5, step=0.25),
+    dict(id='hot-nmos3-vds', note='level-3 test NMOS card at 70 °C', kind='nmos', params=TEST_NMOS3, swept='vds', fixed=2.5,
+         start=-1, stop=8, step=0.25, temperature=70),
+    dict(id='nmos3b-vgs', note='level-3 test NMOS card without VMAX and NFS: cut off below the threshold', kind='nmos',
+         params=TEST_NMOS3B, swept='vgs', fixed=3, start=0, stop=5, step=0.1),
+    dict(id='nmos3b-vds', note='level-3 test NMOS card without VMAX and NFS: channel-length modulation by KAPPA alone',
+         kind='nmos', params=TEST_NMOS3B, swept='vds', fixed=2.5, start=-1, stop=8, step=0.25),
+    dict(id='pmos3-vgs', note='level-3 test PMOS card (no NSUB): currents against VGS at VDS -3 V', kind='pmos',
+         params=TEST_PMOS3, swept='vgs', fixed=-3, start=0, stop=-5, step=-0.1),
+    dict(id='pmos3-vds', note='level-3 test PMOS card: currents against VDS at VGS -2.5 V', kind='pmos', params=TEST_PMOS3,
+         swept='vds', fixed=-2.5, start=1, stop=-8, step=-0.25),
+    dict(id='nmos2-vgs', note='level-2 test NMOS card: currents against VGS at VDS 3 V, from subthreshold (NFS) up (UCRIT and '
+         'UEXP, XJ, DELTA)', kind='nmos', params=TEST_NMOS2, swept='vgs', fixed=3, start=0, stop=5, step=0.1),
+    dict(id='nmos2-vds', note='level-2 test NMOS card: currents against VDS at VGS 2.5 V, from the body diode and inverse mode '
+         'into saturation (channel-length modulation from NSUB)', kind='nmos', params=TEST_NMOS2, swept='vds', fixed=2.5,
+         start=-1, stop=8, step=0.25),
+    dict(id='nmos2-vds-weak', note='level-2 test NMOS card: currents against VDS in subthreshold, at VGS 0.7 V', kind='nmos',
+         params=TEST_NMOS2, swept='vds', fixed=0.7, start=-0.5, stop=5, step=0.25),
+    dict(id='hot-nmos2-vgs', note='level-2 test NMOS card at 70 °C', kind='nmos', params=TEST_NMOS2, swept='vgs', fixed=3,
+         start=0, stop=5, step=0.1, temperature=70),
+    dict(id='nmos2b-vgs', note='level-2 test NMOS card with VMAX (Baum\'s saturation voltage, NEFF) and without NFS', kind='nmos',
+         params=TEST_NMOS2B, swept='vgs', fixed=3, start=0, stop=5, step=0.1),
+    dict(id='nmos2b-vds', note='level-2 test NMOS card with VMAX: currents against VDS at VGS 2.5 V', kind='nmos',
+         params=TEST_NMOS2B, swept='vds', fixed=2.5, start=-1, stop=8, step=0.25),
+    dict(id='pmos2-vgs', note='level-2 test PMOS card (LAMBDA given, no NSUB): currents against VGS at VDS -3 V', kind='pmos',
+         params=TEST_PMOS2, swept='vgs', fixed=-3, start=0, stop=-5, step=-0.1),
+    dict(id='pmos2-vds', note='level-2 test PMOS card: currents against VDS at VGS -2.5 V', kind='pmos', params=TEST_PMOS2,
+         swept='vds', fixed=-2.5, start=1, stop=-8, step=-0.25),
     dict(id='default-nmos-vds', note='an NMOS at JSpice\'s defaults: currents against VDS at VGS 2.5 V, from its body diode '
          'conducting', kind='nmos', params={}, swept='vds', fixed=2.5, start=-0.6, stop=10, step=0.2),
     dict(id='default-jfet-vds', note='a JFET at JSpice\'s defaults: currents against VDS at VGS -0.5 V (inverse mode down to the '
@@ -866,7 +1021,7 @@ def run_ngspice_dc(sweep):
         held = 'VDS' if sweep['swept'] == 'vgs' else 'VGS'
         jfet = 'NJF' if sweep['kind'] == 'njfet' else 'PJF'
         device = ['J1 d g 0 JT', '.model JT %s(%s)' % (jfet, jfet_card(part))] if sweep['kind'] in ('njfet', 'pjfet') else \
-            ['M1 d g 0 0 MT L=1 W=1', '.model MT %s(%s)' % (sweep['kind'].upper(), mosfet_card(part, sweep['kind']))]
+            ['M1 d g 0 0 MT ' + mosfet_instance(part), '.model MT %s(%s)' % (sweep['kind'].upper(), mosfet_card(part, sweep['kind']))]
         deck = '\n'.join(['* JSpice device check',
                           '.options reltol=1e-9 abstol=1e-18 vntol=1e-12 gmin=1e-12 rshunt=1e12 itl1=500 itl2=500',
                           temperature_options(temperature),
@@ -1080,6 +1235,32 @@ CW c 0 100n
 R2 a d2 2k
 C2 d2 0 47n
 """ % (switch_resistance('V(ctl,0)', 1, 0.2, 10, 1e6), switch_resistance('i(VSENSE)', 1e-3, 0.2e-3, 50, 100e3))),
+    dict(id='mosfet-levels', note='MOSFET cards as makers write them, of levels 1, 2 and 3 (test values, not any maker\'s): '
+         'thresholds, body effect and transconductance worked out from TOX, NSUB, U0, TPG and NSS, the bulk junctions from '
+         'CJ, CJSW and JS with each transistor\'s areas and perimeters, the resistances from RSH; one with its bulk on a net '
+         'of its own', duration=1e-6, probes=['d1', 'd2', 'd3', 'd4'], netlist="""MOSFET levels as written
+VDD vdd 0 DC 5
+VB bb 0 DC -1
+VIN in 0 SIN(1.5 1.2 2MEG)
+RG in g 10k
+M1 d1 g 0 bb N3 W=40u L=2u AD=120p AS=160p PD=46u PS=48u
+RD1 vdd d1 4.7k
+M2 d2 g 0 0 N2 W=30u L=2.5u AD=90p AS=90p PD=36u PS=36u NRD=2 NRS=1.5
+RD2 vdd d2 6.8k
+RG3 in g3 10k
+M3 d3 g3 vdd vdd P3 W=60u L=2u
+RD3 d3 0 4.7k
+M4 d4 g 0 0 N1 W=20u L=2u AD=50p AS=70p PD=24u PS=28u
+RD4 vdd d4 10k
+.model N3 NMOS(LEVEL=3 TOX=25n NSUB=2e16 U0=580 VMAX=1.8e5 XJ=0.25u LD=0.2u THETA=0.06 ETA=0.4 KAPPA=0.5 NFS=3e11
++ DELTA=0.9 CGSO=2.5e-10 CGDO=2.5e-10 CGBO=3e-10 CJ=3e-4 MJ=0.5 CJSW=4e-10 MJSW=0.3 PB=0.8 JS=1e-4 RSH=25 TPG=1 NSS=1e10)
+.model N2 NMOS(LEVEL=2 TOX=30n NSUB=1.5e16 UO=600 UCRIT=6e4 UEXP=0.12 VMAX=9e4 NEFF=2.5 XJ=0.3u LD=0.18u DELTA=1.1
++ NFS=2e11 CGSO=2e-10 CGDO=2e-10 CJ=2.5e-4 CJSW=3.5e-10 JS=5e-5 RSH=30 TPG=-1)
+.model P3 PMOS(LEVEL=3 VTO=-0.85 KP=2.2e-5 GAMMA=0.55 PHI=0.68 TOX=25n THETA=0.1 ETA=0.5 KAPPA=0.3 RD=40 RS=30
++ CGSO=3e-10 CGDO=3e-10 CBD=40f CBS=50f)
+.model N1 NMOS(LEVEL=1 VTO=0.9 KP=6e-5 GAMMA=0.4 LAMBDA=0.03 TOX=30n LD=0.15u CJ=2e-4 CJSW=3e-10 MJSW=0.4 JS=2e-5
++ CGSO=2e-10 CGDO=2e-10)
+"""),
 ]
 
 # ngspice rounds a TABLE's corners (a quadratic over a tenth of the shorter segment on either side); PSpice's TABLE,
@@ -1195,6 +1376,36 @@ DC_CASES = [
         P('dcVoltage', 'VDS', dict(plus='d', minus='GND'), voltage=0),
         P('dcVoltage', 'VGS', dict(plus='g', minus='GND'), voltage=2.5),
         P('nmos', 'M1', dict(gate='g', drain='d', source='GND'), **TEST_NMOS)]),
+    dict(id='nmos-bulk-junctions', note='the level-1 test NMOS card with its bulk a fourth terminal and a bulk-source junction '
+         'of its own saturation current: the bulk swept from reverse to forward at VDS 0.2 V and -0.2 V', probes=[],
+         axes=[axis('VBS', -1.5, 0.75, 0.05), axis('VDS', -0.2, 0.2, 0.4)], currents=['VBS', 'VDS', 'VGS'], parts=[
+        P('dcVoltage', 'VDS', dict(plus='d', minus='GND'), voltage=0.2),
+        P('dcVoltage', 'VGS', dict(plus='g', minus='GND'), voltage=3),
+        P('dcVoltage', 'VBS', dict(plus='b', minus='GND'), voltage=0),
+        P('nmos', 'M1', dict(gate='g', drain='d', source='GND', bulk='b'), **dict(TEST_NMOS, bulk=1, saturationCurrentS=5e-13))]),
+    dict(id='nmos3-body-effect', note='the level-3 test NMOS card with its bulk a fourth terminal: the drain current against '
+         'VGS at bulk voltages from 0 to -3 V', probes=[], axes=[axis('VGS', 0, 5, 0.1), axis('VBS', 0, -3, 1)],
+         currents=['VDS', 'VBS'], parts=[
+        P('dcVoltage', 'VDS', dict(plus='d', minus='GND'), voltage=3),
+        P('dcVoltage', 'VGS', dict(plus='g', minus='GND'), voltage=0),
+        P('dcVoltage', 'VBS', dict(plus='b', minus='GND'), voltage=0),
+        P('nmos', 'M1', dict(gate='g', drain='d', source='GND', bulk='b'), **dict(TEST_NMOS3, bulk=1))]),
+    dict(id='nmos2-body-effect', note='the level-2 test NMOS card the same way', probes=[],
+         axes=[axis('VGS', 0, 5, 0.1), axis('VBS', 0, -3, 1)], currents=['VDS', 'VBS'], parts=[
+        P('dcVoltage', 'VDS', dict(plus='d', minus='GND'), voltage=3),
+        P('dcVoltage', 'VGS', dict(plus='g', minus='GND'), voltage=0),
+        P('dcVoltage', 'VBS', dict(plus='b', minus='GND'), voltage=0),
+        P('nmos', 'M1', dict(gate='g', drain='d', source='GND', bulk='b'), **dict(TEST_NMOS2, bulk=1))]),
+    dict(id='nmos3-temperature', note='the level-3 test NMOS card as a diode-connected load on 5 V through 10 kΩ, from -40 to '
+         '125 °C', probes=['d'], axes=[axis(None, -40, 125, 15)], currents=['VDD'], parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=5),
+        P('resistor', 'RD', dict(a='vdd', b='d'), resistance=10_000),
+        P('nmos', 'M1', dict(gate='d', drain='d', source='GND'), **TEST_NMOS3)]),
+    dict(id='nmos2-temperature', note='the level-2 test NMOS card the same way', probes=['d'], axes=[axis(None, -40, 125, 15)],
+         currents=['VDD'], parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=5),
+        P('resistor', 'RD', dict(a='vdd', b='d'), resistance=10_000),
+        P('nmos', 'M1', dict(gate='d', drain='d', source='GND'), **TEST_NMOS2)]),
     dict(id='cmos-inverter-transfer', note='a CMOS inverter of the test cards: its transfer curve and supply current',
          axes=[axis('VIN', 0, 5, 0.05)], probes=['out'], currents=['VDD'], parts=[
         P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=5),
@@ -1249,7 +1460,9 @@ def run_ngspice_dc_case(case):
         else:
             kind = next(p['kind'] for p in case['parts'] if p['name'] == a['part'])
             name = {'resistor': 'R', 'currentSource': 'I'}.get(kind, 'V') + a['part']
-        words.append('%s %.12g %.12g %.12g' % (name, a['start'], a['stop'], a['step']))
+        # (the step with the sign that runs towards the stop, as JSpice takes it whatever its sign)
+        step = abs(a['step']) * (1 if a['stop'] >= a['start'] else -1)
+        words.append('%s %.12g %.12g %.12g' % (name, a['start'], a['stop'], step))
     outputs = ['v(%s)' % net(x) for x in case['probes']] + ['i(V%s)' % x for x in case['currents']]
     deck = '\n'.join(lines + models + ['.control', 'dc ' + ' '.join(words), 'wrdata %s %s' % (data, ' '.join(outputs)),
                                        'quit', '.endc', '.end']) + '\n'

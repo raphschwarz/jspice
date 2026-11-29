@@ -990,6 +990,17 @@ extension ElementKind {
 }
 
 extension ElementKind {
+    /// Whether a part of this kind with these parameters has a terminal more than its kind's three: a MOSFET whose
+    /// bulk is a terminal of its own (`bulk` set) rather than tied to its source
+    public func hasFourthTerminal(_ params: [String: Double]) -> Bool {
+        isMOSFET && (params["bulk"] ?? 0) >= 0.5
+    }
+
+    /// The terminals' names for a part with these parameters: the kind's, and the fourth terminal's where it has one
+    public func terminalNames(with params: [String: Double]) -> [String] {
+        hasFourthTerminal(params) ? terminalNames + [isMOSFET ? "bulk" : "substrate"] : terminalNames
+    }
+
     /// A CMOS part's supply, input thresholds and output resistance. Plain CMOS inputs switch at half the supply (with a
     /// little hysteresis, so noise on a slow edge does not make them chatter); Schmitt inputs further apart.
     static func logicParams(upper: Double, lower: Double) -> [ParamSpec] {
@@ -1059,9 +1070,10 @@ public struct Element: Identifiable, Codable, Hashable, Sendable {
         kind == .block ? block?.chipPackage : kind.chipPackage
     }
 
-    /// Names of the terminals, in the order of `posts`: the kind's, or a block's ports'
+    /// Names of the terminals, in the order of `posts`: the kind's (with the parameters that give it a terminal more),
+    /// or a block's ports'
     public var terminalNames: [String] {
-        kind == .block ? (block?.terminalNames ?? []) : kind == .part ? (part?.terminalNames ?? []) : kind.terminalNames
+        kind == .block ? (block?.terminalNames ?? []) : kind == .part ? (part?.terminalNames ?? []) : kind.terminalNames(with: params)
     }
 
     /// Length in grid units of a part whose size is fixed
@@ -1146,7 +1158,8 @@ public struct Element: Identifiable, Codable, Hashable, Sendable {
             return [a]
         case .nmos, .pmos, .npn, .pnp, .njfet, .pjfet, .triode:
             let t = transistorTerminals
-            return [a, t.drain, t.source]
+            // (a fourth terminal, a MOSFET's bulk, where the channel is: see `ElementKind.terminalNames(with:)`)
+            return kind.hasFourthTerminal(params) ? [a, t.drain, t.source, b] : [a, t.drain, t.source]
         case .pentode:
             let t = transistorTerminals
             return [a, t.drain, t.source, b]
@@ -1267,6 +1280,27 @@ extension ElementKind {
         ParamSpec("phi", "Surface potential (PHI)", unit: "V", default: 0.6, range: 0.2...1.2, log: false, advanced: true),
         ParamSpec("kf", "Flicker noise coefficient (KF)", unit: "", default: 0, range: 0...1e-12, log: false, advanced: true),
         ParamSpec("af", "Flicker noise exponent (AF)", unit: "", default: 1, range: 0.5...2, log: false, advanced: true),
+        ParamSpec("bulk", "Bulk (0: tied to the source, 1: a terminal of its own)", unit: "", default: 0, range: 0...1, log: false, advanced: true),
+        ParamSpec("saturationCurrentS", "Bulk-source junction saturation current (0: IS)", unit: "A", default: 0, range: 0...1e-6, log: false, advanced: true),
+        ParamSpec("cbdsw", "Bulk-drain sidewall capacitance at 0 V (CJSW × PD)", unit: "F", default: 0, range: 0...1e-8, log: false, advanced: true),
+        ParamSpec("cbssw", "Bulk-source sidewall capacitance at 0 V (CJSW × PS)", unit: "F", default: 0, range: 0...1e-8, log: false, advanced: true),
+        ParamSpec("mjsw", "Sidewall grading coefficient (MJSW)", unit: "", default: 0.5, range: 0.1...0.9, log: false, advanced: true),
+        ParamSpec("level", "Model level (1: Shichman-Hodges, 2: Grove-Frohman, 3: semi-empirical)", unit: "", default: 1, range: 1...3, log: false, advanced: true),
+        ParamSpec("l", "Effective channel length, levels 2 and 3 (0: 100 µm)", unit: "m", default: 0, range: 0...1e-3, log: false, advanced: true),
+        ParamSpec("w", "Effective channel width, levels 2 and 3 (0: 100 µm)", unit: "m", default: 0, range: 0...1, log: false, advanced: true),
+        ParamSpec("u0", "Surface mobility, levels 2 and 3 (U0)", unit: "cm²/Vs", default: 600, range: 10...2000, log: false, advanced: true),
+        ParamSpec("nsub", "Substrate doping, levels 2 and 3 (NSUB, 0: none)", unit: "1/cm³", default: 0, range: 0...1e19, log: false, advanced: true),
+        ParamSpec("xj", "Junction depth, levels 2 and 3 (XJ)", unit: "m", default: 0, range: 0...1e-5, log: false, advanced: true),
+        ParamSpec("ld", "Lateral diffusion, level 3 (LD)", unit: "m", default: 0, range: 0...1e-5, log: false, advanced: true),
+        ParamSpec("vmax", "Maximum carrier drift velocity, levels 2 and 3 (VMAX, 0: none)", unit: "m/s", default: 0, range: 0...1e6, log: false, advanced: true),
+        ParamSpec("nfs", "Fast surface state density, levels 2 and 3 (NFS)", unit: "1/cm²", default: 0, range: 0...1e13, log: false, advanced: true),
+        ParamSpec("delta", "Width effect on the threshold, levels 2 and 3 (DELTA)", unit: "", default: 0, range: 0...10, log: false, advanced: true),
+        ParamSpec("ucrit", "Critical field of mobility degradation, level 2 (UCRIT)", unit: "V/cm", default: 1e4, range: 1e3...1e6, advanced: true),
+        ParamSpec("uexp", "Critical field exponent of mobility degradation, level 2 (UEXP)", unit: "", default: 0, range: 0...1, log: false, advanced: true),
+        ParamSpec("neff", "Total channel charge coefficient, level 2 (NEFF)", unit: "", default: 1, range: 0.1...10, log: false, advanced: true),
+        ParamSpec("theta", "Mobility modulation by the gate, level 3 (THETA)", unit: "1/V", default: 0, range: 0...1, log: false, advanced: true),
+        ParamSpec("eta", "Static feedback, level 3 (ETA)", unit: "", default: 0, range: 0...10, log: false, advanced: true),
+        ParamSpec("kappa", "Saturation field factor, level 3 (KAPPA)", unit: "", default: 0.2, range: 0...10, log: false, advanced: true),
     ]
 
     /// The rest of a JFET's SPICE model card

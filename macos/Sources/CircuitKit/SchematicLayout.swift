@@ -232,9 +232,10 @@ public enum SchematicLayout {
             self.connections = connections
         }
 
-        /// The terminals' names: the kind's, a block's ports', or a part's pins' numbers
+        /// The terminals' names: the kind's (with the parameters that give it a terminal more), a block's ports', or a
+        /// part's pins' numbers
         var terminalNames: [String] {
-            kind == .block ? (block?.terminalNames ?? []) : kind == .part ? (generic?.terminalNames ?? []) : kind.terminalNames
+            kind == .block ? (block?.terminalNames ?? []) : kind == .part ? (generic?.terminalNames ?? []) : kind.terminalNames(with: params)
         }
 
         /// A chip's or a block's box

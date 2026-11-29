@@ -208,6 +208,74 @@ final class DeviceModelTests: XCTestCase {
         XCTAssertTrue(SpiceNetlist.export(drawn).contains("BV=5.1 IBV=0.005"), SpiceNetlist.export(drawn))
     }
 
+    /// A MOSFET card of level 2 or 3 keeps its level and its channel's size, with what ngspice works out of its process
+    /// parameters; its bulk on a net of its own is a fourth terminal; and it exports as a card ngspice reads the same
+    func testImportedMOSFETCardsKeepTheirLevelAndBulk() throws {
+        let text = """
+        mos levels
+        VDD vdd 0 5
+        VB bb 0 -1
+        VG g 0 2
+        M1 vdd g 0 bb N3 W=40u L=2u AD=120p AS=160p PD=46u PS=48u
+        M2 vdd g 0 0 N2 W=30u L=2.5u
+        M3 vdd g 0 0 N9 W=30u L=2.5u
+        .model N3 NMOS(LEVEL=3 TOX=25n NSUB=2e16 U0=580 VMAX=1.8e5 XJ=0.25u LD=0.2u THETA=0.06 ETA=0.4 KAPPA=0.5 CJSW=4e-10
+        + MJSW=0.3 JS=1e-4)
+        .model N2 NMOS(LEVEL=2 VTO=0.7 TOX=30n UCRIT=6e4 UEXP=0.12 LAMBDA=0.02)
+        .model N9 NMOS(LEVEL=49 VTO=0.7)
+        .end
+        """
+        let imported = SpiceNetlist.parse(text)
+        let m1 = try XCTUnwrap(imported.parts.first { $0.name == "M1" })
+        XCTAssertEqual(m1.params["level"], 3)
+        XCTAssertEqual(m1.params["bulk"], 1)
+        XCTAssertEqual(m1.connections["bulk"], "bb")
+        XCTAssertEqual(try XCTUnwrap(m1.params["l"]), 1.6e-6, accuracy: 1e-15, "L less twice LD")
+        XCTAssertEqual(try XCTUnwrap(m1.params["w"]), 40e-6, accuracy: 1e-15)
+        XCTAssertEqual(m1.params["theta"], 0.06)
+        XCTAssertEqual(try XCTUnwrap(m1.params["cbdsw"]), 4e-10 * 46e-6, accuracy: 1e-24)
+        XCTAssertEqual(try XCTUnwrap(m1.params["saturationCurrent"]), 1.2e-14, accuracy: 1e-24)
+        XCTAssertEqual(try XCTUnwrap(m1.params["saturationCurrentS"]), 1.6e-14, accuracy: 1e-24)
+        // the oxide's capacitance for the whole channel, and KP from U0
+        let perArea = 3.9 * 8.854214871e-12 / 25e-9
+        XCTAssertEqual(try XCTUnwrap(m1.params["cox"]), perArea * 40e-6 * 1.6e-6, accuracy: 1e-22)
+        XCTAssertEqual(try XCTUnwrap(m1.params["beta"]), 580e-4 * perArea * 40 / 1.6, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(m1.params["threshold"]), 0.3, accuracy: 0.15, "worked out from NSUB")
+        XCTAssertFalse(imported.warnings.contains { $0.contains("M1") }, "\(imported.warnings)")
+        let m2 = try XCTUnwrap(imported.parts.first { $0.name == "M2" })
+        XCTAssertEqual(m2.params["level"], 2)
+        XCTAssertNil(m2.params["bulk"])
+        XCTAssertEqual(m2.params["ucrit"], 6e4)
+        XCTAssertEqual(m2.params["lambda"], 0.02)
+        // a level JSpice has not is said, and read as level 1
+        XCTAssertTrue(imported.warnings.contains { $0.contains("M3") && $0.contains("level 49") }, "\(imported.warnings)")
+        XCTAssertNil(imported.parts.first { $0.name == "M3" }?.params["level"])
+        // drawn, the bulk is a terminal, and the deck has it as the fourth node with the card's level
+        let (circuit, _) = try SpiceNetlist.circuit(from: text)
+        let drawn = try XCTUnwrap(circuit.elements.first { $0.name == "M1" })
+        XCTAssertEqual(drawn.terminalNames, ["gate", "drain", "source", "bulk"])
+        XCTAssertEqual(drawn.posts.count, 4)
+        XCTAssertEqual(try XCTUnwrap(circuit.elements.first { $0.name == "M2" }).posts.count, 3)
+        let simulator = Simulator(circuit: circuit, timeStep: 1e-9)
+        for _ in 0..<50 { simulator.step() }
+        XCTAssertFalse(simulator.isFailed, "\(simulator.problems)")
+        let index = try XCTUnwrap(circuit.elements.firstIndex { $0.name == "M1" })
+        XCTAssertEqual(simulator.terminalVoltage(index, 3), -1, accuracy: 1e-6, "the bulk on its own net")
+        let deck = SpiceNetlist.export(circuit)
+        XCTAssertTrue(deck.contains("M1 vdd g 0 bb M_M1 L=2e-06 W=4e-05 PD="), deck)
+        for word in ["LEVEL=3", "THETA=0.06", "ETA=0.4", "KAPPA=0.5", "NSUB=2e+16", "LD=2e-07", "CJSW=1 MJSW=0.3", "JS=1", "LEVEL=2", "UCRIT=60000"] {
+            XCTAssertTrue(deck.contains(word), "\(word) in \(deck)")
+        }
+        // and the exported deck reads back as the same transistor
+        let again = SpiceNetlist.parse(deck)
+        let back = try XCTUnwrap(again.parts.first { $0.name == "M1" })
+        for key in ["level", "bulk", "l", "w", "theta", "eta", "kappa", "nsub", "xj", "ld", "vmax", "threshold", "beta", "gamma", "phi", "cox",
+                    "cbdsw", "cbssw", "saturationCurrent", "saturationCurrentS"] {
+            let (was, now) = (m1.params[key] ?? 0, back.params[key] ?? 0)
+            XCTAssertEqual(now, was, accuracy: 2e-5 * abs(was), "\(key) (a deck's numbers have six digits)")
+        }
+    }
+
     /// The internal nodes a transistor's resistances add: none at JSpice's defaults, one for each resistance given
     func testResistancesAddInternalNodes() throws {
         func nodes(_ params: [String: Double]) throws -> Int {

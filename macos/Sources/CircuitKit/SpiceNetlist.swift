@@ -671,20 +671,26 @@ public enum SpiceNetlist {
                     warnings.append("Can't read \(line)")
                     continue
                 }
-                // the whole level-1 card, its process parameters worked out for this transistor's size (ngspice's default
-                // W and L are 100 µm)
+                // the whole card (level 1, 2 or 3), its process parameters worked out for this transistor's size (ngspice's
+                // default W and L are 100 µm)
                 let pmos = model.type == "pmos"
-                if let level = model.params["LEVEL"], level != 1 {
+                if let level = model.params["LEVEL"], ![1, 2, 3].contains(level) {
                     warnings.append("\(name): model \(words[5]) is level \(Int(level)), read as level 1")
                 }
-                if let bulk = node(4), bulk != s { warnings.append("\(name): its bulk is tied to its source") }
                 if let multiplier = keyword("m"), multiplier != 1 { warnings.append("\(name): M=\(multiplier) is left out") }
-                let (params, ignored) = SpiceMOSFET.parameters(
+                var (params, ignored) = SpiceMOSFET.parameters(
                     fromCard: model.params, pmos: pmos, w: keyword("w") ?? 1e-4, l: keyword("l") ?? 1e-4, ad: keyword("ad") ?? 0,
-                    as: keyword("as") ?? 0, nrd: keyword("nrd") ?? 1, nrs: keyword("nrs") ?? 1)
+                    as: keyword("as") ?? 0, nrd: keyword("nrd") ?? 1, nrs: keyword("nrs") ?? 1, pd: keyword("pd") ?? 0,
+                    ps: keyword("ps") ?? 0)
+                ignored.removeAll { $0 == "LEVEL" }
                 if !ignored.isEmpty { warnings.append("\(name): \(ignored.joined(separator: ", ")) of model \(words[5]) left out") }
-                parts.append(NetlistPart(kind: pmos ? .pmos : .nmos, name: name, params: params,
-                                         connections: ["drain": d, "gate": g, "source": s]))
+                // the bulk a terminal of its own where it is not the source's net
+                var connections = ["drain": d, "gate": g, "source": s]
+                if let bulk = node(4), bulk != s {
+                    params["bulk"] = 1
+                    connections["bulk"] = bulk
+                }
+                parts.append(NetlistPart(kind: pmos ? .pmos : .nmos, name: name, params: params, connections: connections))
             case "j":
                 guard let d = node(1), let g = node(2), let s = node(3), words.count > 4, let model = models[words[4].lowercased()] else {
                     warnings.append("Can't read \(line)")
@@ -990,7 +996,8 @@ public enum SpiceNetlist {
             case .nmos, .pmos:
                 let model = "M_" + device("M", name)
                 models.append(".model \(model) \(part.kind == .nmos ? "NMOS" : "PMOS")(\(SpiceMOSFET.cardText(p, kind: part.kind)))")
-                lines.append("\(device("M", name)) \(n("drain")) \(n("gate")) \(n("source")) \(n("source")) \(model) L=1 W=1")
+                lines.append("\(device("M", name)) \(n("drain")) \(n("gate")) \(n("source")) \(n(p("bulk") >= 0.5 ? "bulk" : "source")) "
+                             + "\(model) \(SpiceMOSFET.instanceText(p))")
             case .njfet, .pjfet:
                 let model = "J_" + device("J", name)
                 models.append(".model \(model) \(part.kind == .njfet ? "NJF" : "PJF")(\(SpiceJFET.cardText(p, kind: part.kind)))")

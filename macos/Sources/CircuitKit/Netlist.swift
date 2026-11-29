@@ -24,7 +24,7 @@ public struct NetlistPart: Sendable {
 
     /// Names of the terminals: the kind's, a block's ports', or a part's pins' numbers
     public var terminalNames: [String] {
-        kind == .block ? (block?.terminalNames ?? []) : kind == .part ? (part?.terminalNames ?? []) : kind.terminalNames
+        kind == .block ? (block?.terminalNames ?? []) : kind == .part ? (part?.terminalNames ?? []) : kind.terminalNames(with: params)
     }
 
     public init(kind: ElementKind, name: String = "", params: [String: Double] = [:], flipped: Bool = false,

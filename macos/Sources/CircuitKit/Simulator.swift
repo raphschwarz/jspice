@@ -1174,7 +1174,7 @@ public final class Simulator {
         for i in kinds.indices where kinds[i].isJFET || kinds[i].isMOSFET {
             let nodes = topology.elementNodes[i]
             let n = kinds[i].isJFET ? Self.jfetNodes({ nodes[$0] }, jfets[i])
-                : Self.fetNodes({ nodes[$0] }, drain: mosfets[i].hasDrainNode, source: mosfets[i].hasSourceNode)
+                : Self.mosNodes({ nodes[$0] }, mosfets[i])
             for (inner, outer) in [(n.dp, n.d), (n.sp, n.s)] where inner != outer && inner > 0 {
                 x[inner - 1] = outer > 0 ? x[outer - 1] : 0
             }
@@ -1225,7 +1225,17 @@ public final class Simulator {
             junctionChargeOlder[k] = 0
             junctionCurrent[k] = 0
         }
-        if i < meyerHistory.count { meyerHistory[i] = MeyerHistory() }
+        if i < meyerHistory.count {
+            meyerHistory[i] = MeyerHistory()
+            if i < mosfets.count, i < kinds.count, kinds[i].isMOSFET, mosfets[i].cox > 0 {
+                // a MOSFET's gate starts with the capacitances it has at rest, as ngspice's does from its first load at
+                // zero bias (from which the first step's are averaged): a bulk that is not at the source's voltage
+                // charges the whole of the gate-bulk capacitance from the start
+                let f = mosfets[i]
+                let half = f.meyer(vgs: 0, vgd: 0, f.currents(vgs: 0, vds: 0, vbs: 0, gmin: Self.junctionGmin))
+                meyerHistory[i] = MeyerHistory(vgs: 0, vgd: 0, vgb: 0, gs: half.gs, gd: half.gd, gb: half.gb)
+            }
+        }
         // a Schmitt inverter's input starts low, so its output starts high; a 555 decides from its trigger
         digitalState[i] = element.kind == .schmittInverter
         logicStates[i] = LogicState()
@@ -3174,7 +3184,7 @@ public final class Simulator {
                 if j.hasSourceNode { stampConductance(matrix, m, n.s, n.sp, 1 / j.rs) }
             case .nmos, .pmos:
                 let f = mosfets[i]
-                let n = Self.fetNodes({ nodes[$0] }, drain: f.hasDrainNode, source: f.hasSourceNode)
+                let n = Self.mosNodes({ nodes[$0] }, f)
                 if f.hasDrainNode { stampConductance(matrix, m, n.d, n.dp, 1 / f.rd) }
                 if f.hasSourceNode { stampConductance(matrix, m, n.s, n.sp, 1 / f.rs) }
             case .dcVoltage, .acVoltage, .squareVoltage, .noiseVoltage, .keyboardPitch, .keyboardGate, .audioInput:
@@ -3820,6 +3830,8 @@ public final class Simulator {
     /// three terminals, in that order), or the terminals themselves
     struct JFETNodes {
         let g, d, s, dp, sp: Int
+        /// A MOSFET's bulk: its source terminal, or a terminal of its own
+        var b: Int
     }
 
     @inline(__always) static func jfetNodes(_ node: (Int) -> Int, _ j: SpiceJFET) -> JFETNodes {
@@ -3835,7 +3847,16 @@ public final class Simulator {
             return node(next - 1)
         }
         let dp = inner(drain, 1), sp = inner(source, 2)
-        return JFETNodes(g: node(0), d: node(1), s: node(2), dp: dp, sp: sp)
+        return JFETNodes(g: node(0), d: node(1), s: node(2), dp: dp, sp: sp, b: node(2))
+    }
+
+    /// A MOSFET's terminals (gate, drain, source, and its bulk where that is a terminal of its own, the fourth) and its
+    /// internal drain and source, if it has them, after its terminals
+    @inline(__always) static func mosNodes(_ node: (Int) -> Int, _ f: SpiceMOSFET) -> JFETNodes {
+        guard f.hasBulkTerminal else { return fetNodes(node, drain: f.hasDrainNode, source: f.hasSourceNode) }
+        let dp = f.hasDrainNode ? node(4) : node(1)
+        let sp = f.hasSourceNode ? node(f.hasDrainNode ? 5 : 4) : node(2)
+        return JFETNodes(g: node(0), d: node(1), s: node(2), dp: dp, sp: sp, b: node(3))
     }
 
     /// The charge a junction holds at voltage `v` (in the part's own polarity) and its slope: depletion charge, plus
@@ -4236,7 +4257,7 @@ public final class Simulator {
         let f = mosfets[i]
         let t = f.type
         var vgs = t * (voltage(n.g) - voltage(n.sp)), vds = t * (voltage(n.dp) - voltage(n.sp))
-        var vbs = t * (voltage(n.s) - voltage(n.sp))
+        var vbs = t * (voltage(n.b) - voltage(n.sp))
         let (oldGS, oldDS, oldBS) = (limitedVoltage[i], limitedVoltage2[i], limitedVoltage3[i])
         var vgd = vgs - vds
         let von = f.von(bulk: oldDS >= 0 ? oldBS : oldBS - oldDS)
@@ -4274,12 +4295,13 @@ public final class Simulator {
         return (q, (bulk.capbd, bulk.capbs, capgs, capgd, capgb))
     }
 
-    /// A MOSFET's bulk junctions and channel (ngspice's mos1load.c), linearised at the present solution, and the charging
-    /// of its bulk and gate charges. Its bulk is its source terminal, outside the source resistance.
+    /// A MOSFET's bulk junctions and channel (ngspice's mos1load.c, and level 2's and 3's), linearised at the present
+    /// solution, and the charging of its bulk and gate charges. Its bulk is its source terminal, outside the source
+    /// resistance, or a terminal of its own.
     private func stampMOSFET(_ i: Int, _ nodes: NodeList, _ matrix: Entries, _ rhs: Entries, _ m: Int) {
         let f = mosfets[i]
         let t = f.type
-        let n = Self.fetNodes({ nodes[$0] }, drain: f.hasDrainNode, source: f.hasSourceNode)
+        let n = Self.mosNodes({ nodes[$0] }, f)
         let (vgs, vds, vbs) = mosfetVoltages(i, n)
         limitedVoltage[i] = vgs
         limitedVoltage2[i] = vds
@@ -4312,10 +4334,10 @@ public final class Simulator {
                                : -t * (r.cdrain + gds * vds - gm * vgd - gmbs * vbd)
         func inject(_ node: Int, _ value: Double) { if node > 0 { rhs[node - 1] += value } }
         inject(n.g, -t * (ceqgs + ceqgb + ceqgd))
-        inject(n.s, -(ceqbs + ceqbd - t * ceqgb))
+        inject(n.b, -(ceqbs + ceqbd - t * ceqgb))
         inject(n.dp, ceqbd - cdreq + t * ceqgd)
         inject(n.sp, cdreq + ceqbs + t * ceqgs)
-        let g = n.g - 1, b = n.s - 1, dp = n.dp - 1, sp = n.sp - 1
+        let g = n.g - 1, b = n.b - 1, dp = n.dp - 1, sp = n.sp - 1
         add(matrix, m, g, g, gcgd + gcgs + gcgb)
         add(matrix, m, b, b, gbd + gbs + gcgb)
         add(matrix, m, dp, dp, gds + gbd + xrev * (gm + gmbs) + gcgd)
@@ -5267,10 +5289,10 @@ public final class Simulator {
             case .nmos, .pmos:
                 // the channel's thermal noise (from its transconductance, as in ngspice) and the resistances'
                 let f = mosfets[i]
-                let n = Self.fetNodes({ nodes[$0] }, drain: f.hasDrainNode, source: f.hasSourceNode)
+                let n = Self.mosNodes({ nodes[$0] }, f)
                 let t = f.type
                 let r = f.currents(vgs: t * (voltage(n.g) - voltage(n.sp)), vds: t * (voltage(n.dp) - voltage(n.sp)),
-                                   vbs: t * (voltage(n.s) - voltage(n.sp)), gmin: Self.junctionGmin)
+                                   vbs: t * (voltage(n.b) - voltage(n.sp)), gmin: Self.junctionGmin)
                 current(name, 8.0 / 3 * kT * abs(r.gm), n.dp, n.sp)
                 // (the drain's current: the channel's less the bulk-drain junction's; over the gate's area times the
                 // square of the oxide's capacitance per area, which for the whole gate's capacitance is its square,
@@ -5400,15 +5422,15 @@ public final class Simulator {
                 // the bulk junctions' capacitances and Meyer's (the whole of each at the operating point) with the overlaps
                 let f = mosfets[i]
                 guard f.hasCharges else { continue }
-                let n = Self.fetNodes({ nodes[$0] }, drain: f.hasDrainNode, source: f.hasSourceNode)
+                let n = Self.mosNodes({ nodes[$0] }, f)
                 let t = f.type
                 let (vgs, vds, vbs) = (t * (voltage(n.g) - voltage(n.sp)), t * (voltage(n.dp) - voltage(n.sp)),
-                                       t * (voltage(n.s) - voltage(n.sp)))
+                                       t * (voltage(n.b) - voltage(n.sp)))
                 let r = f.currents(vgs: vgs, vds: vds, vbs: vbs, gmin: Self.junctionGmin)
                 let bulk = f.bulkCharges(vbd: vbs - vds, vbs: vbs)
                 let half = f.meyer(vgs: vgs, vgd: vgs - vds, r)
-                for (a, b, c) in [(n.g, n.sp, 2 * half.gs + f.cgso), (n.g, n.dp, 2 * half.gd + f.cgdo), (n.g, n.s, 2 * half.gb + f.cgbo),
-                                  (n.s, n.dp, bulk.capbd), (n.s, n.sp, bulk.capbs)] where c > 0 {
+                for (a, b, c) in [(n.g, n.sp, 2 * half.gs + f.cgso), (n.g, n.dp, 2 * half.gd + f.cgdo), (n.g, n.b, 2 * half.gb + f.cgbo),
+                                  (n.b, n.dp, bulk.capbd), (n.b, n.sp, bulk.capbs)] where c > 0 {
                     admittance(a, b, .capacitance(c))
                 }
             case .dcVoltage, .acVoltage, .squareVoltage, .noiseVoltage, .keyboardPitch, .keyboardGate, .audioInput:
@@ -5490,10 +5512,10 @@ public final class Simulator {
             limitedVoltage2[i] = j.polarity * (voltage(n.g) - voltage(n.dp))
         case .nmos, .pmos:
             let f = mosfets[i]
-            let n = Self.fetNodes({ nodes[$0] }, drain: f.hasDrainNode, source: f.hasSourceNode)
+            let n = Self.mosNodes({ nodes[$0] }, f)
             limitedVoltage[i] = f.type * (voltage(n.g) - voltage(n.sp))
             limitedVoltage2[i] = f.type * (voltage(n.dp) - voltage(n.sp))
-            limitedVoltage3[i] = f.type * (voltage(n.s) - voltage(n.sp))
+            limitedVoltage3[i] = f.type * (voltage(n.b) - voltage(n.sp))
         case .triode, .pentode:
             limitedVoltage[i] = v(0) - v(2)
             limitedVoltage2[i] = v(1) - v(2)
@@ -6770,9 +6792,9 @@ public final class Simulator {
             return (drain, [-(gs + gd), -drain, gs + gd + drain])
         case .nmos, .pmos:
             let f = mosfets[i]
-            let n = Self.fetNodes({ nodes[$0] }, drain: f.hasDrainNode, source: f.hasSourceNode)
+            let n = Self.mosNodes({ nodes[$0] }, f)
             let t = f.type
-            let r = f.currents(vgs: t * (v(n.g) - v(n.sp)), vds: t * (v(n.dp) - v(n.sp)), vbs: t * (v(n.s) - v(n.sp)),
+            let r = f.currents(vgs: t * (v(n.g) - v(n.sp)), vds: t * (v(n.dp) - v(n.sp)), vbs: t * (v(n.b) - v(n.sp)),
                                gmin: Self.junctionGmin)
             // with the stored charges' charging currents: bulk to drain and to source, gate to source, drain and bulk
             let k = Self.chargeSlots * i
@@ -6781,7 +6803,10 @@ public final class Simulator {
             // into the gate, the drain, and the source with the bulk
             let gate = t * (igs + igd + igb)
             let drain = t * (r.mode * r.cdrain - cbd - igd)
-            return (drain, [-gate, -drain, gate + drain])
+            guard f.hasBulkTerminal else { return (drain, [-gate, -drain, gate + drain]) }
+            // (the bulk a terminal of its own: into it, both junctions' currents less the gate-bulk charge's)
+            let bulk = t * (r.cbs + junctionCurrent[k + 1] + cbd - igb)
+            return (drain, [-gate, -drain, gate + drain + bulk, -bulk])
         case .npn, .pnp:
             let p: Double = element.kind == .npn ? 1 : -1
             let g = bipolar[i]
