@@ -37,6 +37,9 @@ jobs:
       - name: KiCadKit, KiCadLink and KiCadRouter tests, against KiCad
         env:
           JSPICE_REQUIRE_KICAD: "1"
+          # (panels of a dozen of the fixtures' boards, each checked against KiCad's own grid of them, its DRC, fills
+          # and fabrication files)
+          PANEL_LIMIT: "12"
         run: macos/scripts/kicad-linux-tests.sh
       - name: KiCad's sources and objects, kept between runs
         uses: actions/cache@v4
@@ -187,6 +190,9 @@ jobs:
           KICAD_STACKUP_REFERENCE: ${{ runner.temp }}/stackups
           KICAD_TEARDROP_REFERENCE: ${{ runner.temp }}/teardropboards
           KICAD_DRC_KEEP: ${{ runner.temp }}/drc-failures
+          # (panels of 24 of the 100 boards, by random descriptions of the run number's)
+          PANEL_LIMIT: "24"
+          PANEL_SEED: ${{ github.run_number }}
         run: macos/scripts/kicad-linux-tests.sh --filter KiCadRouterTests
       - name: Boards the router got wrong, to look at
         if: failure()
