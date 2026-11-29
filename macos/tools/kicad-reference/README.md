@@ -294,8 +294,18 @@ are under KiCad's license, the GNU General Public License version 3 or later (se
   made left out (a Gerber's `%TF.CreationDate` and `G04 Created by KiCad`, a drill file's `; DRILL file` and
   `; #@! TF.CreationDate`, the job file's `CreationDate`: the only lines that differ between two runs of kicad-cli
   on one board). It runs kicad-cli on a copy of the board, with its project and rules, so that nothing is left beside
-  it. `FabricationTests` checks the port's writers (`BoardFabrication`: `GerberPlotter`, `GerberJobFile`,
-  `ExcellonWriter`, `PlaceFile`, on its own teardrops and zone fills) against it: the same files, byte for byte.
+  it. With them go its drawings for fabrication and assembly and its drill maps, made as the package asks for them:
+  the fabrication drawing (`pcb export pdf --mode-multipage --layers Dwgs.User,F.Fab,B.Fab --common-layers
+  Edge.Cuts,Cmts.User --include-border-title --no-property-popups`), the assembly drawings of each side as PDF and SVG
+  (`--mode-single --layers F.Fab,F.SilkS,Edge.Cuts`, the back's of `B.Fab,B.SilkS,Edge.Cuts` with `--mirror`) and
+  the drill maps as PDF and SVG (`pcb export drill --generate-map`), the PDFs' streams written uncompressed (with
+  `DebugPDFWriter=1` in the `kicad_advanced` file of a KiCad configuration folder of the script's own,
+  `KICAD_CONFIG_HOME`); each is kept as the SHA-256 of its bytes and their count, its date line left out (an SVG's
+  `<title>SVG Image created as ... date ...`, a PDF's `/CreationDate (D:...)`: again the only lines that differ
+  between two runs). `fabrication.py --drawings BOARD.kicad_pcb...` adds them to a board's `.fabrication`, its other
+  files left as they are. `FabricationTests` checks the port's writers (`BoardFabrication`: `GerberPlotter`,
+  `GerberJobFile`, `ExcellonWriter`, `PlaceFile`, on its own teardrops and zone fills) and plotters (`SVGPlotter`,
+  `PDFPlotter`, the drill map) against it: the same files, byte for byte.
   `fabrication.py --boards DIR COUNT [SEED]` writes boards of what the other random boards do not have (blind, buried
   and micro vias between every pair of layers, vias tented on one side, oval holes turned, unplated holes with and
   without copper, pads of every shape with offsets and solder mask and paste margins of their own, their footprints'
@@ -1053,5 +1063,5 @@ worlds, routes on them that walk round, mark and shove, drags, footprints and tr
 KiCad's DRC on the port's routes), 10 with pairs (`boards.py --pairs`, pairs routed on them) and 20 with arc tracks (`boards.py --arcs`:
 their worlds, routes in every corner mode and drags on them); two in three of the 100 boards get random rules
 (`rules.py`) before KiCad checks and fills them, which `DRCTests`, `FillTests` and `BoardRoutingTests` then check the
-port by, and kicad-cli makes the 100 boards' fabrication files (`fabrication.py`), which `FabricationTests` checks the
-port's by; each run has a new seed, the run number, which the names a failure reports carry.
+port by, and kicad-cli makes the 100 boards' fabrication files and drawings (`fabrication.py`), which
+`FabricationTests` checks the port's by; each run has a new seed, the run number, which the names a failure reports carry.

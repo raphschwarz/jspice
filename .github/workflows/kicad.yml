@@ -161,8 +161,9 @@ jobs:
         # for the port's)
         run: python3 macos/tools/kicad-reference/teardrops.py --random "$GITHUB_RUN_NUMBER" "$RUNNER_TEMP"/boards/*.kicad_pcb
       - name: KiCad's fabrication files of the 100 boards
-        # (kicad-cli's Gerbers, job file, drill files and position file of each, as JSpice's fabrication package asks
-        # for them, next to its board, for the port's writers)
+        # (kicad-cli's Gerbers, job file, drill files and position file of each, and its drawings for fabrication and
+        # assembly and drill maps (PDF and SVG), as JSpice's fabrication package asks for them, next to its board, for
+        # the port's writers and plotters)
         run: python3 macos/tools/kicad-reference/fabrication.py "$RUNNER_TEMP"/boards/*.kicad_pcb
       - name: 10 random boards of pads, vias and tracks into them, and KiCad's teardrops on them
         # (also a new seed each run; every pad shape turned, tracks into them at random, bent and arcs, other nets
@@ -170,8 +171,8 @@ jobs:
         run: python3 macos/tools/kicad-reference/teardrops.py --boards "$RUNNER_TEMP/teardropboards" 10 "$GITHUB_RUN_NUMBER"
       - name: KiCadRouter against KiCad's code, on 2000 cases of each kind, the 1000, two 400, 100, 200, 150, four 300 and 200 boards, the 90 real ones and the 10 of teardrops
         # (the real boards' worlds as KiCad's router sees them, their routes as it routes them, their DRC and fills as
-        # KiCad's finds and makes them by their rules, their teardrops as KiCad makes them, their fabrication files as
-        # kicad-cli writes them, and routes the port makes
+        # KiCad's finds and makes them by their rules, their teardrops as KiCad makes them, their fabrication files and
+        # drawings as kicad-cli writes them, and routes the port makes
         # on them by their rules through kicad-cli's DRC; ten of them with their zones' outlines and properties
         # edited, and ten with their footprints' and pads' properties set and items locked, read back and written
         # by KiCad's pcbnew, filled by its zone filler and checked by kicad-cli's DRC)

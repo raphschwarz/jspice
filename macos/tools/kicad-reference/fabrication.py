@@ -9,9 +9,25 @@ fabrication package asks for (KiCadKit's Fabrication.swift),
               --drill-origin absolute [--excellon-separate-th]
     kicad-cli pcb export pos --side both --format csv --units mm --exclude-dnp
 
+and its drawings for fabrication and assembly as JSpice's package makes them (BoardFabrication.drawings and
+drillMaps, KiCadKit's KiCadFabrication.drawings),
+
+    kicad-cli pcb export pdf --mode-multipage --layers Dwgs.User,F.Fab,B.Fab --common-layers Edge.Cuts,Cmts.User
+              --include-border-title --no-property-popups --check-zones
+    kicad-cli pcb export pdf --mode-single --layers F.Fab,F.SilkS,Edge.Cuts --include-border-title --no-property-popups
+              --check-zones   (and B.Fab,B.SilkS,Edge.Cuts with --mirror)
+    kicad-cli pcb export svg --mode-single --layers F.Fab,F.SilkS,Edge.Cuts --check-zones   (and the back's, --mirror)
+    kicad-cli pcb export drill ... --generate-map --map-format pdf   (and svg)
+
+the PDFs written with their streams uncompressed (DebugPDFWriter=1 in the kicad_advanced file of a KiCad
+configuration folder of the script's own, KICAD_CONFIG_HOME), each drawing kept as the SHA-256 of its bytes and their
+count, the line that says when it was made left out (an SVG's "<title>SVG Image created as ... date ...", a PDF's
+"/CreationDate (D:...)": the only lines that differ between two runs of kicad-cli on one board),
+
 written next to it as BOARD.fabrication (JSON): KiCad's name for its build ("version", as it writes it in the files),
 whether the Gerbers have the extensions board houses know layers by ("protel") and whether plated and unplated holes
-have drill files of their own ("separate"), and each file's name and text ("files"). The lines that say when a file
+have drill files of their own ("separate"), each file's name and text ("files"), and each drawing's name, digest and
+size ("drawings"). The lines that say when a file
 was made are left out, so that the same board gives the same file: a Gerber's %TF.CreationDate and "G04 Created by
 KiCad", a drill file's "; DRILL file" and "; #@! TF.CreationDate", the job file's "CreationDate" (the only lines
 that differ between two runs of kicad-cli on one board). One board in four (by its name) is made JLCPCB's way: Protel
@@ -19,6 +35,9 @@ extensions and one drill file.
 
     fabrication.py BOARD.kicad_pcb...
     fabrication.py --boards DIR COUNT [SEED]
+    fabrication.py --drawings BOARD.kicad_pcb...
+
+--drawings adds the drawings to each board's .fabrication, its other files left as they are.
 
 --boards writes COUNT boards (fab-SEED-N.kicad_pcb) of what the other random boards do not have, for the writers to be
 checked on: blind, buried and micro vias between every pair of layers, vias tented on one side, oval holes turned,
@@ -30,6 +49,7 @@ rectangles, curves, dashed and dotted lines, a dimension, a revision with charac
 then their .fabrication files.
 """
 
+import hashlib
 import json
 import os
 import random
@@ -42,6 +62,48 @@ import uuid
 import zlib
 
 DATE = re.compile(r'^(%TF\.CreationDate,|G04 Created by KiCad \(|; DRILL file |; #@! TF\.CreationDate,|\s*"CreationDate": )')
+
+
+DRAWING_DATE = re.compile(rb'^(<title>SVG Image created as .* date .* </title>|/CreationDate \(D:[0-9:]*\))$')
+
+
+def digest(path):
+    with open(path, "rb") as f:
+        data = b"\n".join(l for l in f.read().split(b"\n") if not DRAWING_DATE.match(l))
+    return {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+
+
+def drawings(board, separate):
+    """kicad-cli's drawings of a board (a copy of it, with its project and rules, in a folder), by name"""
+    name = os.path.splitext(os.path.basename(board))[0]
+    out = {}
+    with tempfile.TemporaryDirectory() as config, tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(config, "10.0"))
+        with open(os.path.join(config, "10.0", "kicad_advanced"), "w") as f:
+            f.write("DebugPDFWriter=1\n")
+        env = dict(os.environ, KICAD_CONFIG_HOME=config)
+        def run(args):
+            subprocess.run(["kicad-cli", "pcb", "export"] + args + [board], check=True, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, env=env)
+        run(["pdf", "-o", os.path.join(tmp, name + "-fabrication.pdf"), "--layers", "Dwgs.User,F.Fab,B.Fab", "--common-layers",
+             "Edge.Cuts,Cmts.User", "--mode-multipage", "--include-border-title", "--no-property-popups", "--check-zones"])
+        for side, layers, mirror in (("front", "F.Fab,F.SilkS,Edge.Cuts", []), ("back", "B.Fab,B.SilkS,Edge.Cuts", ["--mirror"])):
+            run(["pdf", "-o", os.path.join(tmp, "%s-assembly-%s.pdf" % (name, side)), "--layers", layers, "--mode-single",
+                 "--include-border-title", "--no-property-popups", "--check-zones"] + mirror)
+            run(["svg", "-o", os.path.join(tmp, "%s-assembly-%s.svg" % (name, side)), "--layers", layers, "--mode-single",
+                 "--check-zones"] + mirror)
+        for fmt in ("pdf", "svg"):
+            maps = os.path.join(tmp, "maps-" + fmt)
+            os.makedirs(maps)
+            run(["drill", "-o", maps + "/", "--format", "excellon", "--excellon-units", "mm", "--excellon-zeros-format", "decimal",
+                 "--drill-origin", "absolute", "--generate-map", "--map-format", fmt] + (["--excellon-separate-th"] if separate else []))
+            for file in os.listdir(maps):
+                if "-drl_map." in file:
+                    os.rename(os.path.join(maps, file), os.path.join(tmp, file))
+        for file in sorted(os.listdir(tmp)):
+            if os.path.isfile(os.path.join(tmp, file)):
+                out[file] = digest(os.path.join(tmp, file))
+    return out
 
 
 def copper_layers(board):
@@ -86,8 +148,25 @@ def fabricate(board, protel=None):
             if m and not version:
                 version = m.group(1)
             files[file] = "\n".join(l for l in text.split("\n") if not DATE.match(l))
+        made = drawings(board, separate)
     with open(os.path.splitext(source)[0] + ".fabrication", "w") as f:
-        json.dump({"version": version, "protel": protel, "separate": separate, "files": files}, f, indent=1, sort_keys=True)
+        json.dump({"version": version, "protel": protel, "separate": separate, "files": files, "drawings": made}, f, indent=1,
+                  sort_keys=True)
+        f.write("\n")
+
+
+def add_drawings(source):
+    """The drawings of a board added to the .fabrication beside it, its other files as they are"""
+    path = os.path.splitext(source)[0] + ".fabrication"
+    with open(path) as f:
+        reference = json.load(f)
+    with tempfile.TemporaryDirectory() as work:
+        for ext in (".kicad_pcb", ".kicad_pro", ".kicad_dru"):
+            if os.path.exists(os.path.splitext(source)[0] + ext):
+                shutil.copy(os.path.splitext(source)[0] + ext, work)
+        reference["drawings"] = drawings(os.path.join(work, os.path.basename(source)), reference.get("separate", True))
+    with open(path, "w") as f:
+        json.dump(reference, f, indent=1, sort_keys=True)
         f.write("\n")
 
 
@@ -431,6 +510,10 @@ def boards(folder, count, seed):
 
 def main():
     args = sys.argv[1:]
+    if args and args[0] == "--drawings":
+        for board in args[1:]:
+            add_drawings(board)
+        return
     if args and args[0] == "--boards":
         seed = args[3] if len(args) > 3 else "0"
         for board in boards(args[1], int(args[2]), seed):
