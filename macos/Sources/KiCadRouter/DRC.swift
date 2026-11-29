@@ -36,9 +36,10 @@ public struct BoardDRC {
     public struct Settings: Sendable {
         public var minClearance = 0
         public var minTrackWidth = 200_000
-        /// (KiCad's default where the project has none is the minimum via diameter's, 0.5 mm, as its parameter is
-        /// declared)
-        public var minViaAnnularWidth = 500_000
+        /// (KiCad's default where the project has none: BOARD_DESIGN_SETTINGS' constructor's, half the minimum via
+        /// diameter less the minimum drill, 0.1 mm; its parameter is declared with the via diameter's, 0.5 mm, but
+        /// the design settings keep what a project leaves out as they were, m_resetParamsIfMissing false)
+        public var minViaAnnularWidth = 100_000
         public var minViaDiameter = 500_000
         public var minThroughDrill = 300_000
         public var minMicroViaDiameter = 200_000

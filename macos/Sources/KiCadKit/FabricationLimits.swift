@@ -95,9 +95,10 @@ public struct FabricationLimits: Sendable, Identifiable {
     // MARK: - The Board Setup's constraints
 
     /// KiCad's own values for the constraints a project does not have (BOARD_DESIGN_SETTINGS' parameters as KiCad
-    /// 10.0.8 declares them: include/board_design_settings.h and pcbnew/board_design_settings.cpp), mm
+    /// 10.0.8 declares them: include/board_design_settings.h and pcbnew/board_design_settings.cpp; the minimum
+    /// annular width its constructor's, 0.1 mm, which the design settings keep where a project leaves it out), mm
     public static let kicadDefaults: [String: Double] = [
-        "min_clearance": 0.0, "min_connection": 0.0, "min_track_width": 0.2, "min_via_annular_width": 0.5,
+        "min_clearance": 0.0, "min_connection": 0.0, "min_track_width": 0.2, "min_via_annular_width": 0.1,
         "min_via_diameter": 0.5, "min_through_hole_diameter": 0.3, "min_microvia_diameter": 0.2, "min_microvia_drill": 0.1,
         "min_hole_to_hole": 0.25, "min_hole_clearance": 0.25, "min_silk_clearance": 0.0, "min_text_height": 0.8,
         "min_text_thickness": 0.08, "min_copper_edge_clearance": 0.5,

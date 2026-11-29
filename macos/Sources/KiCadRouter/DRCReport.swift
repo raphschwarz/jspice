@@ -99,6 +99,11 @@ extension BoardDRC {
                 let layer = node.value("layer") ?? ""
                 out[uuid] = ("PCB text '\(t?.shownText ?? BoardText.textArgument(node, 0) ?? "")' on \(layerName[layer] ?? layer)",
                              mm(BoardWorld.point(node["at"])))
+            case "dimension":
+                // (PCB_DIMENSION_BASE::GetItemDescription: its text, at its start)
+                let layer = node.value("layer") ?? ""
+                let text = node["gr_text"].flatMap { BoardText.textArgument($0, 0) } ?? ""
+                out[uuid] = ("Dimension '\(text)' on \(layerName[layer] ?? layer)", node["pts"]?["xy"].map { mm(BoardWorld.point($0)) })
             default:
                 drawing(node, of: nil, placement: nil)
             }
