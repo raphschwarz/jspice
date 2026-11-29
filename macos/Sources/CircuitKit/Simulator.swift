@@ -586,8 +586,9 @@ public final class Simulator {
     /// The time the present solve is for (a behavioural source's `time`)
     private var solveTime = 0.0
     /// The charges each part stores and integrates, by slot: a diode's junction; a transistor's base-emitter,
-    /// base-collector at the internal base, and base-collector at the external base
-    static let chargeSlots = 5
+    /// base-collector at the internal base, base-collector at the external base and substrate junction, and the two
+    /// states of its excess phase (see `stampBipolar`); a MOSFET's two bulk junctions and three gate charges
+    static let chargeSlots = 6
     /// The conductance SPICE puts across every junction of a transistor (its gmin)
     static let junctionGmin = 1e-12
     /// The elements each part of a step needs, so wires and resistors cost nothing once the base matrix is built
@@ -1694,6 +1695,10 @@ public final class Simulator {
         // over the substep is as much as a capacitor's voltage is allowed
         for i in junctionIndices {
             forEachStoredCharge(i, lists[i]) { slot, x0 in
+                // (a transistor's excess phase is judged by its delayed current, slot 4, as a charge: the current's rate,
+                // slot 5, is a difference of it, with what the solution is out by magnified by the delay over the substep,
+                // and near nothing wherever the current holds still)
+                if slot == 5 { return }
                 let k = Self.chargeSlots * i + slot
                 let x1 = junctionCharge[k], x2 = junctionChargePrevious[k], x3 = junctionChargeOlder[k]
                 if x0 == 0 && x1 == 0 { return }
@@ -3813,17 +3818,22 @@ public final class Simulator {
     /// its terminals in its nodes), or the terminals themselves
     struct BipolarNodes {
         let b, c, e, bp, cp, ep: Int
+        /// Where it has a substrate junction: the substrate (ground, or its fourth terminal) and the node the junction
+        /// goes to (the internal collector, or a lateral transistor's internal base)
+        var sub = 0, sc = 0
     }
 
     @inline(__always) static func bipolarNodes(_ node: (Int) -> Int, _ g: GummelPoon) -> BipolarNodes {
-        var next = 3
+        var next = g.hasSubstrateTerminal ? 4 : 3
         func inner(_ present: Bool, _ terminal: Int) -> Int {
             guard present else { return node(terminal) }
             next += 1
             return node(next - 1)
         }
         let bp = inner(g.hasBaseNode, 0), cp = inner(g.hasCollectorNode, 1), ep = inner(g.hasEmitterNode, 2)
-        return BipolarNodes(b: node(0), c: node(1), e: node(2), bp: bp, cp: cp, ep: ep)
+        guard g.hasSubstrate else { return BipolarNodes(b: node(0), c: node(1), e: node(2), bp: bp, cp: cp, ep: ep) }
+        return BipolarNodes(b: node(0), c: node(1), e: node(2), bp: bp, cp: cp, ep: ep,
+                            sub: g.hasSubstrateTerminal ? node(3) : 0, sc: g.lateral ? bp : cp)
     }
 
     /// A JFET's terminals, and where its channel ends: the internal drain and source behind its resistances (after its
@@ -4122,9 +4132,29 @@ public final class Simulator {
         let r = g.currents(vbe: vbe, vbc: vbc, gmin: Self.junctionGmin)
         // currents into the internal collector, base and emitter and the external base, with their slopes in vbe, vbc, vbx
         typealias Flow = (i: Double, be: Double, bc: Double, bx: Double)
-        var cp: Flow = (r.cc, r.gm + r.go, -r.go - r.gmu, 0)
+        // the collector's current, its slope in vbe (gm + go) and its output conductance
+        var (cc, gmo, go) = (r.cc, r.gm + r.go, r.go)
+        if g.excessPhaseTime > 0 && !linearising {
+            // excess phase (bjtload.c's, Weil's approximation): the forward current u = cbe / qb reaches the collector
+            // through a second-order Bessel filter of delay td, td² y'' + 3 td y' + 3 y = 3 u. Its two states are kept
+            // as charges with the junctions' (td y, and td times that one's rate), and integrated as they are, so
+            // that this substep's y is a part of u (arg3) and a part of the states' histories; at DC y is u.
+            let td = g.excessPhaseTime
+            let k = Self.chargeSlots * i
+            let d = a0 / h
+            let h1 = (a1 * junctionCharge[k + 4] + a2 * junctionChargePrevious[k + 4]) / h
+            let h2 = (a1 * junctionCharge[k + 5] + a2 * junctionChargePrevious[k + 5]) / (h * td)
+            let denominator = td * td * d * d + 3 * td * d + 3
+            let history = -((td * d + 3) * h1 + td * h2) / denominator
+            // (what of the forward current has not arrived yet)
+            let shortfall = (1 - 3 / denominator) / r.qb
+            cc += history - shortfall * r.cbe
+            go -= shortfall * r.cbe * r.dqbdvc / r.qb
+            gmo -= shortfall * (r.gbe - r.cbe * r.dqbdve / r.qb)
+        }
+        var cp: Flow = (cc, gmo, -go - r.gmu, 0)
         var bp: Flow = (r.cb, r.gpi, r.gmu, 0)
-        var ep: Flow = (-r.cc - r.cb, -(r.gm + r.go) - r.gpi, r.go, 0)
+        var ep: Flow = (-cc - r.cb, -gmo - r.gpi, go, 0)
         var bx: Flow = (0, 0, 0, 0)
         if junctionConductance > 0 {
             // gmin stepping's shunts across both junctions
@@ -4212,6 +4242,22 @@ public final class Simulator {
             } else {
                 stampConductance(matrix, m, n.b, n.bp, r.gx)
             }
+        }
+        if g.hasSubstrate {
+            // the substrate junction, from the substrate to the collector (or a lateral transistor's base), in its
+            // own polarity, with its depletion charge
+            let t = g.substratePolarity
+            let vsub = limitJunction(t * (voltage(n.sub) - voltage(n.sc)), old: limitedVoltage3[i], nvt: vt, critical: g.substrateCritical)
+            limitedVoltage3[i] = vsub
+            var (csub, gsub) = g.substrate(vsub, gmin: Self.junctionGmin)
+            if charged && g.cjs > 0 {
+                let (q, capacitance) = g.substrateCharge(vsub)
+                let k = Self.chargeSlots * i + 3
+                csub += (a0 * q + a1 * junctionCharge[k] + a2 * junctionChargePrevious[k]) / h
+                gsub += a0 * capacitance / h
+            }
+            stampConductance(matrix, m, n.sub, n.sc, gsub)
+            stampCurrent(rhs, n.sub, n.sc, t * (csub - gsub * vsub))
         }
     }
 
@@ -5399,8 +5445,22 @@ public final class Simulator {
                 guard g.hasCharges else { continue }
                 let n = Self.bipolarNodes({ nodes[$0] }, g)
                 let vbe = p * (voltage(n.bp) - voltage(n.ep)), vbc = p * (voltage(n.bp) - voltage(n.cp))
-                let q = g.charges(vbe: vbe, vbc: vbc, vbx: p * (voltage(n.b) - voltage(n.cp)),
-                                  g.currents(vbe: vbe, vbc: vbc, gmin: Self.junctionGmin))
+                let r = g.currents(vbe: vbe, vbc: vbc, gmin: Self.junctionGmin)
+                let q = g.charges(vbe: vbe, vbc: vbc, vbx: p * (voltage(n.b) - voltage(n.cp)), r)
+                if g.cjs > 0 {
+                    let capacitance = g.substrateCharge(g.substratePolarity * (voltage(n.sub) - voltage(n.sc))).capacitance
+                    admittance(n.sub, n.sc, .capacitance(capacitance))
+                }
+                if g.excessPhaseTime > 0 {
+                    // excess phase (bjtacld.c): the collector current's slope in vbe, gm + go, turned by ω td
+                    let gmo = r.gm + r.go
+                    for (row, column, scale) in [(n.cp, n.bp, 1.0), (n.cp, n.ep, -1.0), (n.ep, n.ep, 1.0), (n.ep, n.bp, -1.0)]
+                    where row > 0 && column > 0 {
+                        entries.append(.init(row: row - 1, column: column - 1, scale: scale * gmo,
+                                             transfer: .delay(gain: 1, time: g.excessPhaseTime, cutoff: 0, poles: 0)))
+                        entries.append(.init(row: row - 1, column: column - 1, scale: -scale * gmo, transfer: .constant(1)))
+                    }
+                }
                 if q.capbe != 0 { admittance(n.bp, n.ep, .capacitance(q.capbe)) }
                 if q.capbc != 0 { admittance(n.bp, n.cp, .capacitance(q.capbc)) }
                 if q.capbx != 0 { admittance(n.b, n.cp, .capacitance(q.capbx)) }
@@ -5505,6 +5565,7 @@ public final class Simulator {
             let n = Self.bipolarNodes({ nodes[$0] }, bipolar[i])
             limitedVoltage[i] = p * (voltage(n.bp) - voltage(n.ep))
             limitedVoltage2[i] = p * (voltage(n.bp) - voltage(n.cp))
+            if bipolar[i].hasSubstrate { limitedVoltage3[i] = bipolar[i].substratePolarity * (voltage(n.sub) - voltage(n.sc)) }
         case .njfet, .pjfet:
             let j = jfets[i]
             let n = Self.jfetNodes({ nodes[$0] }, j)
@@ -5696,6 +5757,21 @@ public final class Simulator {
             body(0, q.qbe)
             body(1, q.qbc)
             body(2, q.qbx)
+            let g = bipolar[i]
+            if g.cjs > 0 { body(3, g.substrateCharge(limitedVoltage3[i]).charge) }
+            if g.excessPhaseTime > 0 {
+                // the excess phase's two states where the substep ends (see `stampBipolar`): td y, and td times its rate
+                let td = g.excessPhaseTime
+                let r = g.currents(vbe: limitedVoltage[i], vbc: limitedVoltage2[i], gmin: Self.junctionGmin)
+                let k = Self.chargeSlots * i
+                let d = a0 / h
+                let h1 = (a1 * junctionCharge[k + 4] + a2 * junctionChargePrevious[k + 4]) / h
+                let h2 = (a1 * junctionCharge[k + 5] + a2 * junctionChargePrevious[k + 5]) / (h * td)
+                let denominator = td * td * d * d + 3 * td * d + 3
+                let y = (3 * r.cbe / r.qb - (td * d + 3) * h1 - td * h2) / denominator
+                body(4, td * y)
+                body(5, td * (d * td * y + h1))
+            }
         case .diode, .led, .zener:
             body(0, junctionChargeAndCapacitance(i, slot: 0, limitedVoltage[i]).charge)
         case .njfet, .pjfet:
@@ -6816,8 +6892,16 @@ public final class Simulator {
             // base resistance
             let k = Self.chargeSlots * i
             let (be, bc, bx) = (p * junctionCurrent[k], p * junctionCurrent[k + 1], p * junctionCurrent[k + 2])
-            let (ic, ib) = (p * r.cc - bc - bx, p * r.cb + be + bc + bx)
-            return (ic, [-ib, -ic, ic + ib])
+            var (ic, ib) = (p * r.cc - bc - bx, p * r.cb + be + bc + bx)
+            // (with excess phase, the forward current that has reached the collector in place of the junction's)
+            if g.excessPhaseTime > 0 { ic += p * (junctionCharge[k + 4] / g.excessPhaseTime - r.cbe / r.qb) }
+            guard g.hasSubstrate else { return (ic, [-ib, -ic, ic + ib]) }
+            // the substrate junction's current, from the substrate into the collector (or a lateral transistor's base)
+            let t = g.substratePolarity
+            let substrate = t * (g.substrate(t * (v(n.sub) - v(n.sc)), gmin: Self.junctionGmin).current + junctionCurrent[k + 3])
+            if g.lateral { ib -= substrate } else { ic -= substrate }
+            let out = [-ib, -ic, ic + ib + substrate]
+            return (ic, g.hasSubstrateTerminal ? out + [-substrate] : out)
         case .opAmp, .multiplier, .comparator, .delayLine, .digitalDelay, .vco, .vcf, .envelope, .vca, .sampleHold, .divider,
              .levelDetector:
             let row = topology.sourceRow[i]

@@ -5,8 +5,13 @@ import Foundation
 /// behaves as it does in ngspice; `crosscheck.py` checks that it does.
 ///
 /// With only IS, BF, CJE, CJC and TF given it is the Ebers-Moll transistor JSpice had before (BR 1, no Early effect,
-/// no high-level injection, no leakage, no resistances). Not modelled: excess phase (PTF), the substrate junction
-/// (CJS, ISS), the temperature coefficients of the resistances and of IKF and VAF (TRB1, TIKF1…), quasi-saturation.
+/// no high-level injection, no leakage, no resistances). Where a card has them it also has, as ngspice's: excess phase
+/// (PTF: the forward current delayed through a second-order Bessel filter, Weil's approximation, in a transient, and by
+/// its phase in small-signal analysis), the substrate junction (ISS, NS, CJS, VJS, MJS, to the collector of a vertical
+/// transistor or the base of a lateral one, SUBS; the substrate at ground, or a fourth terminal) and the resistances'
+/// temperature coefficients (TRB1, TRB2, TRM1, TRM2, TRE1, TRE2, TRC1, TRC2). Not modelled: the other temperature
+/// coefficients (TIKF1, TVAF1, TNF1… and TLEV, TLEVC other than 0), separate base-emitter and base-collector saturation
+/// currents (IBE, IBC), quasi-saturation (RCO…).
 final class GummelPoon {
     // (a class: a transistor's model is read at every Newton-Raphson iteration, and copying its fifty values each time
     // cost more than the currents they give; its parameters never change once made)
@@ -32,6 +37,20 @@ final class GummelPoon {
     /// Thermal voltage, and the junction voltage above which SPICE limits Newton-Raphson's steps
     var vt = Simulator.thermalVoltage
     var critical = 0.0
+    /// Excess phase: the delay PTF (in radians) times TF, by which the forward current reaches the collector late (0:
+    /// none)
+    var excessPhaseTime = 0.0
+    /// The substrate junction: whether the transistor has one (ISS or CJS given, or the substrate a terminal of its
+    /// own), whether that is a fourth terminal (else the substrate is at ground), whether the junction is to the base
+    /// (a lateral transistor: ngspice's default for a PNP) rather than to the collector, and its polarity (ngspice's
+    /// type times SUBS: the junction's voltage is this times the substrate's above the collector's or the base's)
+    var hasSubstrate = false, hasSubstrateTerminal = false, lateral = false
+    var substratePolarity = 1.0
+    /// Its saturation current at temperature, emission coefficient times the thermal voltage, depletion capacitance
+    /// at zero bias with its potential and grading, and the voltage above which its steps are limited
+    var substrateSaturation = 0.0, substrateVt = Simulator.thermalVoltage
+    var cjs = 0.0, vjs = 0.75, mjs = 0.0
+    var substrateCritical = 50.0
     /// The junction voltages Newton-Raphson last stamped this transistor at, and its charges there (see `keep`): the
     /// only state the model holds, its own transistor's
     private var keptVbe = Double.nan, keptVbc = Double.nan
@@ -44,7 +63,13 @@ final class GummelPoon {
     var hasEmitterNode: Bool { re > 0 }
     /// The base resistance falls with the base current (RBM differs from RB): stamped at every iteration
     var baseModulated: Bool { rb > 0 && rbm != rb }
-    var hasCharges: Bool { cje > 0 || cjcInner > 0 || cjcOuter > 0 || tf > 0 || tr > 0 }
+    var hasCharges: Bool { cje > 0 || cjcInner > 0 || cjcOuter > 0 || tf > 0 || tr > 0 || cjs > 0 }
+
+    /// Whether a transistor with these parameters has a substrate junction: ISS or CJS given, or its substrate a
+    /// terminal of its own
+    static func hasSubstrate(_ params: [String: Double]) -> Bool {
+        (params["iss"] ?? 0) > 0 || (params["cjs"] ?? 0) > 0 || (params["substrate"] ?? 0) >= 0.5
+    }
 
     /// The internal nodes a transistor with these parameters has
     static func internalNodes(_ element: Element) -> Int {
@@ -82,12 +107,14 @@ final class GummelPoon {
         invKneeF = p("ikf") != 0 ? 1 / p("ikf") : 0
         invKneeR = p("ikr") != 0 ? 1 / p("ikr") : 0
         nkf = p("nkf") > 0 ? p("nkf") : 0.5
-        rb = max(p("rb"), 0)
+        // the resistances at temperature (their coefficients' polynomials are 1 at their defaults)
+        let dt = kelvin - tnom
+        rb = max(p("rb"), 0) * (1 + p("trb1") * dt + p("trb2") * dt * dt)
         // RBM is RB unless given (an explicit RBM of 0 comes in as a tiny resistance)
-        rbm = p("rbm") > 0 ? p("rbm") : rb
+        rbm = p("rbm") > 0 ? p("rbm") * (1 + p("trm1") * dt + p("trm2") * dt * dt) : rb
         irb = max(p("irb"), 0)
-        rc = max(p("rc"), 0)
-        re = max(p("re"), 0)
+        rc = max(p("rc"), 0) * (1 + p("trc1") * dt + p("trc2") * dt * dt)
+        re = max(p("re"), 0) * (1 + p("tre1") * dt + p("tre2") * dt * dt)
         tf = max(p("tf"), 0)
         xtf = max(p("xtf"), 0)
         vtfFactor = p("vtf") != 0 ? 1 / (1.44 * p("vtf")) : 0
@@ -134,6 +161,41 @@ final class GummelPoon {
         f2BC = exp((1 + mjc) * xfc)
         f3BC = 1 - fc * (1 + mjc)
         critical = vt * log(vt / (sqrt(2) * saturation))
+        // excess phase: PTF degrees at 1 / (2π TF), as a delay
+        excessPhaseTime = p("ptf") > 0 ? p("ptf") / (180 / Double.pi) * max(p("tf"), 0) : 0
+        // the substrate junction (bjttemp.c): to the collector of a vertical transistor, to the base of a lateral one
+        hasSubstrateTerminal = p("substrate") >= 0.5
+        hasSubstrate = p("iss") > 0 || p("cjs") > 0 || hasSubstrateTerminal
+        let type: Double = element.kind == .pnp ? -1 : 1
+        // (SUBS: 1 vertical, -1 lateral; ngspice takes an NPN as vertical and a PNP as lateral unless told)
+        let subs: Double = p("subs") > 0 ? 1 : p("subs") < 0 ? -1 : type
+        lateral = subs < 0
+        substratePolarity = type * subs
+        substrateSaturation = max(p("iss"), 0) * factor
+        substrateVt = max(p("ns"), 0.01) * vt
+        mjs = min(max(p("mjs"), 0), 0.999)
+        (cjs, vjs) = atTemperature(max(p("cjs"), 0), max(p("vjs"), 0.01), mjs)
+        substrateCritical = substrateSaturation > 0 ? vt * log(vt / (sqrt(2) * substrateSaturation)) : 50
+    }
+
+    /// The substrate junction's current at `vsub` (the substrate above the collector, or the base, in the junction's
+    /// own polarity) and its slope, with SPICE's gmin across it (alone, without ISS)
+    func substrate(_ vsub: Double, gmin: Double) -> (current: Double, conductance: Double) {
+        guard substrateSaturation > 0 else { return (gmin * vsub, gmin) }
+        let (i, g) = Self.junction(vsub, substrateSaturation, substrateVt)
+        return (i + gmin * vsub, g + gmin)
+    }
+
+    /// The substrate junction's depletion charge at `vsub` and its capacitance (bjtload.c: graded below 0 V, a straight
+    /// line above)
+    func substrateCharge(_ vsub: Double) -> (charge: Double, capacitance: Double) {
+        guard cjs > 0 else { return (0, 0) }
+        if vsub < 0 {
+            let arg = 1 - vsub / vjs
+            let sarg = exp(-mjs * log(arg))
+            return (vjs * cjs * (1 - arg * sarg) / (1 - mjs), cjs * sarg)
+        }
+        return (vsub * cjs * (1 + mjs * vsub / (2 * vjs)), cjs * (1 + mjs * vsub / vjs))
     }
 
     /// The currents at junction voltages `vbe` and `vbc` (internal, in the transistor's own polarity) and their slopes
@@ -288,13 +350,15 @@ final class GummelPoon {
         ("CJE", "cje"), ("VJE", "vje"), ("MJE", "mje"), ("TF", "tf"), ("XTF", "xtf"), ("VTF", "vtf"), ("ITF", "itf"),
         ("CJC", "cjc"), ("VJC", "vjc"), ("MJC", "mjc"), ("XCJC", "xcjc"), ("TR", "tr"), ("FC", "fc"),
         ("XTB", "xtb"), ("EG", "eg"), ("XTI", "xti"), ("KF", "kf"), ("AF", "af"),
+        ("PTF", "ptf"), ("ISS", "iss"), ("NS", "ns"), ("CJS", "cjs"), ("VJS", "vjs"), ("MJS", "mjs"), ("SUBS", "subs"),
+        ("TRB1", "trb1"), ("TRB2", "trb2"), ("TRM1", "trm1"), ("TRM2", "trm2"), ("TRE1", "tre1"), ("TRE2", "tre2"),
+        ("TRC1", "trc1"), ("TRC2", "trc2"),
     ]
     /// Other spellings SPICE accepts
-    static let aliases = ["VA": "VAF", "VB": "VAR", "IK": "IKF", "PE": "VJE", "ME": "MJE", "PC": "VJC", "MC": "MJC"]
+    static let aliases = ["VA": "VAF", "VB": "VAR", "IK": "IKF", "PE": "VJE", "ME": "MJE", "PC": "VJC", "MC": "MJC",
+                          "CCS": "CJS", "PS": "VJS", "MS": "MJS", "CSUB": "CJS"]
     /// Parameters a card can have that JSpice leaves out, with the value that makes no difference
-    static let ignored: [String: Double] = ["PTF": 0, "CJS": 0, "CCS": 0, "ISS": 0, "TNOM": 27, "VJS": 0.75, "MJS": 0,
-                                            "PS": 0.75, "MS": 0, "NS": 1, "TRB1": 0, "TRB2": 0, "TRM1": 0, "TRM2": 0,
-                                            "TRE1": 0, "TRE2": 0, "TRC1": 0, "TRC2": 0, "TIKF1": 0, "TIKF2": 0, "TIKR1": 0,
+    static let ignored: [String: Double] = ["TNOM": 27, "TIKF1": 0, "TIKF2": 0, "TIKR1": 0,
                                             "TIKR2": 0, "TVAF1": 0, "TVAF2": 0, "TVAR1": 0, "TVAR2": 0, "TLEV": 0, "TLEVC": 0]
 
     /// A `.model` card's parameters (by their SPICE names, upper case) as JSpice's, and what it leaves out

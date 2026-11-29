@@ -158,7 +158,8 @@ final class DeviceModelTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(q1.params["tr"]), 239.5e-9, accuracy: 1e-20)
         XCTAssertEqual(q1.params["br"], 0.7371)
         XCTAssertEqual(q1.params["cjc"], 3.638e-12)
-        XCTAssertTrue(imported.warnings.contains { $0.contains("PTF") }, "\(imported.warnings)")
+        XCTAssertEqual(q1.params["ptf"], 12, "excess phase is the transistor's too")
+        XCTAssertFalse(imported.warnings.contains { $0.contains("PTF") }, "\(imported.warnings)")
         // and it exports as the same card
         let (circuit, _) = try SpiceNetlist.circuit(from: text)
         let deck = SpiceNetlist.export(circuit)
@@ -206,6 +207,60 @@ final class DeviceModelTests: XCTestCase {
             NetlistPart(kind: .resistor, name: "R1", params: ["resistance": 1000], connections: ["a": "z", "b": "GND"]),
         ])
         XCTAssertTrue(SpiceNetlist.export(drawn).contains("BV=5.1 IBV=0.005"), SpiceNetlist.export(drawn))
+    }
+
+    /// A transistor's substrate junction, excess phase and resistances' temperature coefficients are read from its card
+    /// and written back; a fourth node on its line, when not ground, is its substrate terminal; what is still left out
+    /// is named
+    func testImportedSubstrateAndExcessPhase() throws {
+        let text = """
+        substrate
+        VCC vcc 0 5
+        VEE vee 0 -5
+        VB b 0 0.7
+        Q1 vcc b 0 vee QS
+        Q2 vcc b 0 0 QS 2
+        Q3 vcc b 0 QL
+        .model QS NPN(IS=1e-15 BF=120 TF=0.4n PTF=30 ISS=2e-14 NS=1.1 CCS=3p PS=0.6 MS=0.4 RB=50 TRB1=2m TRC1=1m RC=5
+        + TIKF1=1m TLEV=0)
+        .model QL PNP(IS=1e-15 BF=80 ISS=1e-14 SUBS=-1)
+        .end
+        """
+        let imported = SpiceNetlist.parse(text)
+        let q1 = try XCTUnwrap(imported.parts.first { $0.name == "Q1" })
+        XCTAssertEqual(q1.params["substrate"], 1)
+        XCTAssertEqual(q1.connections["substrate"], "vee")
+        XCTAssertEqual(q1.params["ptf"], 30)
+        XCTAssertEqual(q1.params["iss"], 2e-14)
+        XCTAssertEqual(q1.params["ns"], 1.1)
+        XCTAssertEqual(q1.params["cjs"], 3e-12, "CCS is CJS")
+        XCTAssertEqual(q1.params["vjs"], 0.6)
+        XCTAssertEqual(q1.params["mjs"], 0.4)
+        XCTAssertEqual(q1.params["trb1"], 2e-3)
+        XCTAssertEqual(q1.params["trc1"], 1e-3)
+        XCTAssertTrue(imported.warnings.contains { $0.contains("Q1") && $0.contains("TIKF1") }, "\(imported.warnings)")
+        XCTAssertFalse(imported.warnings.contains { $0.contains("ISS") || $0.contains("TRB1") || $0.contains("TLEV") }, "\(imported.warnings)")
+        // a substrate at ground is where JSpice has it without a terminal; the area scales its junction too
+        let q2 = try XCTUnwrap(imported.parts.first { $0.name == "Q2" })
+        XCTAssertNil(q2.params["substrate"])
+        XCTAssertEqual(try XCTUnwrap(q2.params["iss"]), 4e-14, accuracy: 1e-24)
+        XCTAssertEqual(try XCTUnwrap(q2.params["cjs"]), 6e-12, accuracy: 1e-22)
+        XCTAssertEqual(imported.parts.first { $0.name == "Q3" }?.params["subs"], -1)
+        let (circuit, _) = try SpiceNetlist.circuit(from: text)
+        let drawn = try XCTUnwrap(circuit.elements.first { $0.name == "Q1" })
+        XCTAssertEqual(drawn.terminalNames, ["base", "collector", "emitter", "substrate"])
+        XCTAssertEqual(drawn.posts.count, 4)
+        // the substrate junction, reverse biased from -5 V, takes nothing to speak of; the transistor works
+        let point = try XCTUnwrap(Simulator.operatingPoint(circuit))
+        let index = try XCTUnwrap(circuit.elements.firstIndex { $0.name == "Q1" })
+        XCTAssertEqual(point.terminalVoltage(index, 3), -5, accuracy: 1e-6)
+        XCTAssertGreaterThan(point.current(index), 1e-4)
+        let deck = SpiceNetlist.export(circuit)
+        XCTAssertTrue(deck.contains("Q1 vcc b 0 vee Q_Q1"), deck)
+        XCTAssertTrue(deck.contains("Q2 vcc b 0 Q_Q2"), deck)
+        for word in ["PTF=30", "ISS=2e-14", "NS=1.1", "CJS=3e-12", "VJS=0.6", "MJS=0.4", "TRB1=0.002", "TRC1=0.001", "SUBS=-1"] {
+            XCTAssertTrue(deck.contains(word), "\(word) in \(deck)")
+        }
     }
 
     /// A MOSFET card of level 2 or 3 keeps its level and its channel's size, with what ngspice works out of its process

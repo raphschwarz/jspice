@@ -662,10 +662,15 @@ public enum SpiceNetlist {
                 let modelIndex = modelName == words[4] ? 4 : 5
                 let card = Self.scaled(model.params, area: area(after: modelIndex + 1), times: Self.bipolarArea.times,
                                        over: Self.bipolarArea.over, aliases: GummelPoon.aliases)
-                let (params, ignored) = GummelPoon.parameters(fromCard: card)
+                var (params, ignored) = GummelPoon.parameters(fromCard: card)
                 if !ignored.isEmpty { warnings.append("\(name): \(ignored.joined(separator: ", ")) of model \(modelName) left out") }
-                parts.append(NetlistPart(kind: model.type == "pnp" ? .pnp : .npn, name: name, params: params,
-                                         connections: ["collector": c, "base": b, "emitter": e]))
+                // the substrate a terminal of its own where the line gives it a net other than ground
+                var connections = ["collector": c, "base": b, "emitter": e]
+                if modelIndex == 5, let substrate = node(4), !Topology.isGroundName(substrate) {
+                    params["substrate"] = 1
+                    connections["substrate"] = substrate
+                }
+                parts.append(NetlistPart(kind: model.type == "pnp" ? .pnp : .npn, name: name, params: params, connections: connections))
             case "m":
                 guard let d = node(1), let g = node(2), let s = node(3), words.count > 5, let model = models[words[5].lowercased()] else {
                     warnings.append("Can't read \(line)")
@@ -992,7 +997,8 @@ public enum SpiceNetlist {
             case .npn, .pnp:
                 let model = "Q_" + device("Q", name)
                 models.append(".model \(model) \(part.kind == .npn ? "NPN" : "PNP")(\(GummelPoon.cardText(p, kind: part.kind)))")
-                lines.append("\(device("Q", name)) \(n("collector")) \(n("base")) \(n("emitter")) \(model)")
+                lines.append("\(device("Q", name)) \(n("collector")) \(n("base")) \(n("emitter")) "
+                             + (p("substrate") >= 0.5 ? "\(n("substrate")) " : "") + model)
             case .nmos, .pmos:
                 let model = "M_" + device("M", name)
                 models.append(".model \(model) \(part.kind == .nmos ? "NMOS" : "PMOS")(\(SpiceMOSFET.cardText(p, kind: part.kind)))")

@@ -991,9 +991,10 @@ extension ElementKind {
 
 extension ElementKind {
     /// Whether a part of this kind with these parameters has a terminal more than its kind's three: a MOSFET whose
-    /// bulk is a terminal of its own (`bulk` set) rather than tied to its source
+    /// bulk is a terminal of its own (`bulk` set) rather than tied to its source, or a bipolar transistor whose
+    /// substrate is one (`substrate` set) rather than at ground
     public func hasFourthTerminal(_ params: [String: Double]) -> Bool {
-        isMOSFET && (params["bulk"] ?? 0) >= 0.5
+        (isMOSFET && (params["bulk"] ?? 0) >= 0.5) || (isBipolar && (params["substrate"] ?? 0) >= 0.5)
     }
 
     /// The terminals' names for a part with these parameters: the kind's, and the fourth terminal's where it has one
@@ -1158,7 +1159,8 @@ public struct Element: Identifiable, Codable, Hashable, Sendable {
             return [a]
         case .nmos, .pmos, .npn, .pnp, .njfet, .pjfet, .triode:
             let t = transistorTerminals
-            // (a fourth terminal, a MOSFET's bulk, where the channel is: see `ElementKind.terminalNames(with:)`)
+            // (a fourth terminal, a MOSFET's bulk or a bipolar transistor's substrate, at `b`: see
+            // `ElementKind.terminalNames(with:)`)
             return kind.hasFourthTerminal(params) ? [a, t.drain, t.source, b] : [a, t.drain, t.source]
         case .pentode:
             let t = transistorTerminals
@@ -1262,6 +1264,22 @@ extension ElementKind {
         ParamSpec("xti", "Saturation current temperature exponent (XTI)", unit: "", default: 3, range: 0...6, log: false, advanced: true),
         ParamSpec("kf", "Flicker noise coefficient (KF)", unit: "", default: 0, range: 0...1e-12, log: false, advanced: true),
         ParamSpec("af", "Flicker noise exponent (AF)", unit: "", default: 1, range: 0.5...2, log: false, advanced: true),
+        ParamSpec("ptf", "Excess phase at 1 / (2π TF) (PTF)", unit: "°", default: 0, range: 0...180, log: false, advanced: true),
+        ParamSpec("iss", "Substrate junction saturation current (ISS)", unit: "A", default: 0, range: 0...1e-6, log: false, advanced: true),
+        ParamSpec("ns", "Substrate junction emission coefficient (NS)", unit: "", default: 1, range: 0.5...3, log: false, advanced: true),
+        ParamSpec("cjs", "Substrate junction capacitance at 0 V (CJS)", unit: "F", default: 0, range: 0...1e-9, log: false, advanced: true),
+        ParamSpec("vjs", "Substrate junction potential (VJS)", unit: "V", default: 0.75, range: 0.3...1.2, log: false, advanced: true),
+        ParamSpec("mjs", "Substrate junction grading (MJS)", unit: "", default: 0, range: 0...0.9, log: false, advanced: true),
+        ParamSpec("subs", "Substrate junction to (SUBS: 1 the collector, vertical; -1 the base, lateral; 0: an NPN's collector, a PNP's base)", unit: "", default: 0, range: -1...1, log: false, advanced: true),
+        ParamSpec("substrate", "Substrate (0: at ground, 1: a terminal of its own)", unit: "", default: 0, range: 0...1, log: false, advanced: true),
+        ParamSpec("trb1", "Base resistance temperature coefficient (TRB1)", unit: "1/K", default: 0, range: -0.01...0.01, log: false, advanced: true),
+        ParamSpec("trb2", "Base resistance second temperature coefficient (TRB2)", unit: "1/K²", default: 0, range: -1e-4...1e-4, log: false, advanced: true),
+        ParamSpec("trm1", "High-current base resistance temperature coefficient (TRM1)", unit: "1/K", default: 0, range: -0.01...0.01, log: false, advanced: true),
+        ParamSpec("trm2", "High-current base resistance second temperature coefficient (TRM2)", unit: "1/K²", default: 0, range: -1e-4...1e-4, log: false, advanced: true),
+        ParamSpec("tre1", "Emitter resistance temperature coefficient (TRE1)", unit: "1/K", default: 0, range: -0.01...0.01, log: false, advanced: true),
+        ParamSpec("tre2", "Emitter resistance second temperature coefficient (TRE2)", unit: "1/K²", default: 0, range: -1e-4...1e-4, log: false, advanced: true),
+        ParamSpec("trc1", "Collector resistance temperature coefficient (TRC1)", unit: "1/K", default: 0, range: -0.01...0.01, log: false, advanced: true),
+        ParamSpec("trc2", "Collector resistance second temperature coefficient (TRC2)", unit: "1/K²", default: 0, range: -1e-4...1e-4, log: false, advanced: true),
     ]
 
     /// The rest of a MOSFET's SPICE model card (level 1)

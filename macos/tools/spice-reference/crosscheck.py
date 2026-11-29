@@ -81,7 +81,10 @@ GP_CARD = [('IS', 'saturationCurrent'), ('BF', 'beta'), ('NF', 'nf'), ('VAF', 'v
            ('RB', 'rb'), ('IRB', 'irb'), ('RBM', 'rbm'), ('RE', 're'), ('RC', 'rc'),
            ('CJE', 'cje'), ('VJE', 'vje'), ('MJE', 'mje'), ('TF', 'tf'), ('XTF', 'xtf'), ('VTF', 'vtf'), ('ITF', 'itf'),
            ('CJC', 'cjc'), ('VJC', 'vjc'), ('MJC', 'mjc'), ('XCJC', 'xcjc'), ('TR', 'tr'), ('FC', 'fc'),
-           ('XTB', 'xtb'), ('EG', 'eg'), ('XTI', 'xti'), ('KF', 'kf'), ('AF', 'af')]
+           ('XTB', 'xtb'), ('EG', 'eg'), ('XTI', 'xti'), ('KF', 'kf'), ('AF', 'af'),
+           ('PTF', 'ptf'), ('ISS', 'iss'), ('NS', 'ns'), ('CJS', 'cjs'), ('VJS', 'vjs'), ('MJS', 'mjs'), ('SUBS', 'subs'),
+           ('TRB1', 'trb1'), ('TRB2', 'trb2'), ('TRM1', 'trm1'), ('TRM2', 'trm2'), ('TRE1', 'tre1'), ('TRE2', 'tre2'),
+           ('TRC1', 'trc1'), ('TRC2', 'trc2')]
 models_body = element[element.index('public var models: [PartModel] {'):]
 models_body = models_body[:models_body.index('\n    }\n')]
 MODELS = {}
@@ -280,7 +283,8 @@ def spice_elements(parts, ac_source=None, temperature=27):
             lines.append('D%s %s %s D_%s' % (n, pin('anode'), pin('cathode'), n))
         elif k in ('npn', 'pnp'):
             models.append('.model Q_%s %s(%s)' % (n, k.upper(), bipolar_card(p)))
-            lines.append('Q%s %s %s %s Q_%s' % (n, pin('collector'), pin('base'), pin('emitter'), n))
+            substrate = pin('substrate') + ' ' if param(p, 'substrate') >= 0.5 else ''
+            lines.append('Q%s %s %s %s %sQ_%s' % (n, pin('collector'), pin('base'), pin('emitter'), substrate, n))
         elif k in ('nmos', 'pmos'):
             models.append('.model M_%s %s(%s)' % (n, k.upper(), mosfet_card(p, k)))
             bulk = pin('bulk') if param(p, 'bulk') >= 0.5 else pin('source')
@@ -404,6 +408,13 @@ GP_NPN = dict(saturationCurrent=1.8e-14, beta=250, nf=1.005, vaf=60, ikf=0.08, i
 GP_PNP = dict(saturationCurrent=4e-14, beta=180, vaf=35, ikf=0.06, ise=2e-14, ne=1.7, br=4, var=15, isc=1e-13, nc=1.4, rb=60,
               irb=2e-4, rbm=15, re=1.2, rc=2.5, cje=15e-12, vje=0.7, mje=0.37, tf=6e-10, xtf=10, vtf=4, itf=0.3, cjc=6e-12, vjc=0.5,
               mjc=0.33, xcjc=0.5, tr=8e-8, fc=0.7, xtb=1.7)
+
+# The test cards with a substrate junction (ISS, NS, CJS, VJS, MJS), excess phase (PTF) and the resistances' temperature
+# coefficients; the PNP's substrate junction is to its base (ngspice takes a PNP as lateral) unless SUBS says otherwise
+GP_NPN_SUB = dict(GP_NPN, iss=2e-13, ns=1.15, cjs=6e-12, vjs=0.6, mjs=0.4, ptf=35, trb1=2e-3, trb2=1e-5, trm1=1.5e-3, trm2=5e-6,
+                  tre1=3e-3, tre2=2e-5, trc1=2.5e-3, trc2=1e-5)
+GP_PNP_SUB = dict(GP_PNP, iss=1e-15, ns=1.05, cjs=8e-12, vjs=0.65, mjs=0.35, ptf=25, trb1=1e-3, trb2=2e-5, trm1=2e-3, trm2=1e-5,
+                  tre1=2e-3, tre2=1e-5, trc1=3e-3, trc2=2e-5)
 
 # Test diode cards using every parameter JSpice implements (made up, not any maker's): a switching diode with a series
 # resistance, a high-injection knee, a 3 ns transit time and an 80 V breakdown; a 6.2 V Zener with its own breakdown
@@ -662,6 +673,23 @@ CASES = [
         P('resistor', 'RB', dict(a='in', b='base'), resistance=4700),
         P('resistor', 'RC', dict(a='vcc', b='col'), resistance=1000),
         P('npn', 'Q1', dict(base='base', collector='col', emitter='GND'), **GP_NPN)]),
+    dict(id='gp-excess-phase', note='the test NPN card with excess phase (PTF 35°, a delay of 0.24 ns) amplifying 200 MHz: the '
+         'collector current late by the delay', duration=2e-8, probes=['col', 'base'], parts=[
+        P('dcVoltage', 'VCC', dict(plus='vcc', minus='GND'), voltage=5),
+        P('acVoltage', 'VIN', dict(plus='in', minus='GND'), amplitude=0.06, offset=0.78, frequency=200e6),
+        P('resistor', 'RS', dict(a='in', b='base'), resistance=50),
+        P('resistor', 'RC', dict(a='vcc', b='col'), resistance=220),
+        P('npn', 'Q1', dict(base='base', collector='col', emitter='GND'), **GP_NPN_SUB)]),
+    dict(id='gp-substrate-switch', note='the saturating NPN switch with its substrate junction: CJS charged through the '
+         'collector as it rings with 100 µH and 100 pF', duration=1.5e-4,
+         probes=['col', 'base'], parts=[
+        P('dcVoltage', 'VCC', dict(plus='vcc', minus='GND'), voltage=9),
+        P('squareVoltage', 'VIN', dict(plus='in', minus='GND'), high=5, low=0, frequency=20_000, duty=0.5),
+        P('resistor', 'RB', dict(a='in', b='base'), resistance=4700),
+        P('resistor', 'RC', dict(a='vcc', b='l'), resistance=1000),
+        P('inductor', 'LC', dict(a='l', b='col'), inductance=100e-6),
+        P('capacitor', 'CC', dict(a='col', b='GND'), capacitance=100e-12),
+        P('npn', 'Q1', dict(base='base', collector='col', emitter='GND'), **GP_NPN_SUB)]),
     dict(id='gp-pnp', note='a PNP common-emitter stage with a whole Gummel-Poon card (test card), 30 mV at 1 kHz in',
          duration=0.1, probes=['col', 'base'], parts=[
         P('dcVoltage', 'VCC', dict(plus='vcc', minus='GND'), voltage=12),
@@ -766,6 +794,12 @@ AC_CASES = [
          parts=case_parts('gp-common-emitter')),
     dict(id='gp-pnp', note='the PNP stage with a whole Gummel-Poon card, out to 100 MHz', source='VIN', settle=0.3,
          probes=['col'], fstop=1e8, parts=case_parts('gp-pnp')),
+    dict(id='gp-excess-phase', note='the common-emitter amplifier with excess phase (PTF) and the substrate capacitance (CJS), '
+         'out to 1 GHz: the transconductance turned by the delay', source='VIN', settle=0.3, probes=['col', 'base'], fstop=1e9,
+         parts=with_transistor(case_parts('common-emitter'), 'Q1', **GP_NPN_SUB)),
+    dict(id='gp-pnp-substrate', note='the PNP stage with excess phase and its substrate junction at its base (a lateral '
+         'transistor), out to 1 GHz', source='VIN', settle=0.3, probes=['col'], fstop=1e9,
+         parts=with_transistor(case_parts('gp-pnp'), 'Q1', **GP_PNP_SUB)),
 ]
 
 def run_ngspice_ac(parts, source, probes, fstart, fstop, per_decade):
@@ -924,6 +958,21 @@ DEVICE_SWEEPS = [
          start=-0.45, stop=-0.95, step=-0.025),
     dict(id='pnp-vce', note='test PNP card: currents against VCE at VBE -0.7 V', kind='pnp', params=GP_PNP, swept='vce',
          fixed=-0.7, start=2, stop=-10, step=-0.25),
+    dict(id='npn-substrate-vce', note='test NPN card with a substrate junction (at ground): currents against VCE at VBE 0.7 V, '
+         'the junction conducting where the collector is below ground (ISS, NS)', kind='npn', params=GP_NPN_SUB, swept='vce',
+         fixed=0.7, start=-2, stop=6, step=0.25),
+    dict(id='hot-npn-substrate-vce', note='that at 90 °C: ISS and the resistances at temperature (TRB1, TRM1, TRE1, TRC1 and '
+         'their second coefficients)', kind='npn', params=GP_NPN_SUB, swept='vce', fixed=0.7, start=-2, stop=6, step=0.25,
+         temperature=90),
+    dict(id='cold-npn-substrate-vbe', note='test NPN card with the resistances\' temperature coefficients at -25 °C: currents '
+         'against VBE at VCE 2 V', kind='npn', params=GP_NPN_SUB, swept='vbe', fixed=2, start=0.5, stop=1.05, step=0.025,
+         temperature=-25),
+    dict(id='pnp-vertical-substrate-vce', note='test PNP card as a vertical transistor (SUBS 1), its substrate junction to its '
+         'collector: currents against VCE at VBE -0.7 V, the junction conducting above ground', kind='pnp',
+         params=dict(GP_PNP_SUB, subs=1, iss=3e-13), swept='vce', fixed=-0.7, start=2, stop=-6, step=-0.25),
+    dict(id='hot-pnp-lateral-vbe', note='test PNP card (lateral: its substrate junction to its base, conducting as the base '
+         'goes below ground) at 70 °C: currents against VBE at VCE -2 V', kind='pnp', params=GP_PNP_SUB, swept='vbe', fixed=-2,
+         start=-0.4, stop=-0.85, step=-0.025, temperature=70),
     dict(id='diode-forward', note='test diode card: current against forward voltage (N, RS, IKF)', kind='diode', params=TEST_DIODE,
          swept='vd', fixed=0, start=0.2, stop=1.6, step=0.05),
     dict(id='diode-reverse', note='test diode card: reverse current into its 80 V breakdown', kind='diode', params=TEST_DIODE,
@@ -1358,6 +1407,28 @@ DC_CASES = [
         P('dcVoltage', 'VCE', dict(plus='c', minus='GND'), voltage=0),
         P('currentSource', 'IB', dict(plus='b', minus='GND'), current=10e-6),
         P('npn', 'Q1', dict(base='b', collector='c', emitter='GND'), **GP_NPN)]),
+    dict(id='npn-substrate-terminal', note='the test NPN card with its substrate a fourth terminal, swept from reverse to '
+         'forward against the collector at two collector voltages', axes=[axis('VS', -3, 1.5, 0.1), axis('VCE', 0.3, 2.3, 2)],
+         probes=['b'], currents=['VS', 'VCE'], parts=[
+        P('dcVoltage', 'VCE', dict(plus='c', minus='GND'), voltage=0.3),
+        P('dcVoltage', 'VS', dict(plus='s', minus='GND'), voltage=0),
+        P('currentSource', 'IB', dict(plus='b', minus='GND'), current=20e-6),
+        P('npn', 'Q1', dict(base='b', collector='c', emitter='GND', substrate='s'), **dict(GP_NPN_SUB, substrate=1))]),
+    dict(id='pnp-substrate-terminal', note='the test PNP card (lateral) with its substrate a fourth terminal, swept up past '
+         'its base', axes=[axis('VS', 0, 5, 0.1)], probes=['b', 'c'], currents=['VS', 'VCC'], parts=[
+        P('dcVoltage', 'VCC', dict(plus='vcc', minus='GND'), voltage=5),
+        P('dcVoltage', 'VS', dict(plus='s', minus='GND'), voltage=0),
+        P('resistor', 'RB', dict(a='b', b='GND'), resistance=220_000),
+        P('resistor', 'RC', dict(a='c', b='GND'), resistance=1000),
+        P('pnp', 'Q1', dict(base='b', collector='c', emitter='vcc', substrate='s'), **dict(GP_PNP_SUB, substrate=1))]),
+    dict(id='npn-resistances-temperature', note='the test NPN card driven hard (60 mA) from -40 to 125 °C: its base, emitter '
+         'and collector resistances with their temperature coefficients', axes=[axis(None, -40, 125, 15)], probes=['b', 'c'],
+         currents=['VCC', 'VB'], parts=[
+        P('dcVoltage', 'VCC', dict(plus='vcc', minus='GND'), voltage=5),
+        P('dcVoltage', 'VB', dict(plus='vb', minus='GND'), voltage=2),
+        P('resistor', 'RB', dict(a='vb', b='b'), resistance=470),
+        P('resistor', 'RC', dict(a='vcc', b='c'), resistance=47),
+        P('npn', 'Q1', dict(base='b', collector='c', emitter='GND'), **GP_NPN_SUB)]),
     dict(id='pnp-mirror-temperature', note='a PNP current mirror (test card) into 2.2 kΩ, the temperature stepped from -40 to '
          '125 °C', axes=[axis(None, -40, 125, 15)], probes=['ref', 'out'], currents=['VCC'], parts=[
         P('dcVoltage', 'VCC', dict(plus='vcc', minus='GND'), voltage=9),
