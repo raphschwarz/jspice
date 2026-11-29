@@ -162,6 +162,16 @@ struct CircuitCommands: Commands {
                 }
                 Divider()
                 Button(KiCadFabrication.Maker.generic.title + "…") { editor?.pcbCommand { $0.fabricate(.generic) } }
+                Divider()
+                // (JSpice's own writers, KiCad's brought over: the same Gerbers, drill and position files, without
+                // KiCad; a STEP model and a picture of the board need KiCad)
+                Menu("Without KiCad") {
+                    ForEach(KiCadFabrication.Maker.allCases.filter { $0 != .generic }) { maker in
+                        Button(maker.title + "…") { editor?.pcbCommand { $0.fabricateWithoutKiCad(maker) } }
+                    }
+                    Divider()
+                    Button(KiCadFabrication.Maker.generic.title + "…") { editor?.pcbCommand { $0.fabricateWithoutKiCad(.generic) } }
+                }
             }
             .disabled(editor == nil)
             Menu("Board House Limits") {

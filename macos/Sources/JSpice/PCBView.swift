@@ -1682,6 +1682,15 @@ struct PCBSidePanel: View {
                 }
                 Divider()
                 Button(KiCadFabrication.Maker.generic.title + "…") { board.fabricate(.generic) }
+                Divider()
+                // (JSpice's own writers: no STEP model and no picture, which need KiCad)
+                Menu("Without KiCad") {
+                    ForEach(KiCadFabrication.Maker.allCases.filter { $0 != .generic }) { maker in
+                        Button(maker.title + "…") { board.fabricateWithoutKiCad(maker) }
+                    }
+                    Divider()
+                    Button(KiCadFabrication.Maker.generic.title + "…") { board.fabricateWithoutKiCad(.generic) }
+                }
             } label: {
                 Label("Fabrication Files", systemImage: "shippingbox")
             }

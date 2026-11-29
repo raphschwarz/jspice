@@ -50,9 +50,10 @@ extension CircuitSession {
                                   "path": string("The PNG file to write (optional)")]),
              run: { session, arguments in try session.pcbRender(arguments) }),
         Tool(name: "pcb_fabricate",
-             description: "The files a board house needs to make the board, in a folder: Gerbers for every layer and the drill files (zipped for upload), pick-and-place positions and the bill of materials for assembly, a STEP model, a picture, and the design rules check. maker sets the names and formats: \"jlcpcb\" (Protel extensions, one drill file, JLCPCB's BOM and CPL columns), \"pcbway\", \"oshpark\", or \"generic\" (KiCad's own names).",
+             description: "The files a board house needs to make the board, in a folder: Gerbers for every layer and the drill files (zipped for upload), pick-and-place positions and the bill of materials for assembly, a STEP model, a picture, and the design rules check. maker sets the names and formats: \"jlcpcb\" (Protel extensions, one drill file, JLCPCB's BOM and CPL columns), \"pcbway\", \"oshpark\", or \"generic\" (KiCad's own names). KiCad's command line makes them where KiCad is installed; without it, or with engine \"jspice\", JSpice's own writers do (KiCad's, brought over: the same Gerbers, drill files and position file; the STEP model and the picture need KiCad).",
              inputSchema: schema(["maker": string("\"jlcpcb\", \"pcbway\", \"oshpark\" or \"generic\" (the default)"),
-                                  "folder": string("Where to put the files (by default a folder beside the board)")]),
+                                  "folder": string("Where to put the files (by default a folder beside the board)"),
+                                  "engine": string("\"kicad\" or \"jspice\" (by default KiCad where it is installed)")]),
              run: { session, arguments in try session.pcbFabricate(arguments) }),
         Tool(name: "pcb_open",
              description: "Opens the board in KiCad's PCB editor on this computer, where it is laid out and routed. With KiCad's API on, JSpice then changes the board there as the schematic changes; enable_api turns it on (KiCad reads it as it starts).",
@@ -339,13 +340,19 @@ extension CircuitSession {
         guard let maker = KiCadFabrication.Maker(rawValue: name) else {
             throw ToolError("maker should be \"jlcpcb\", \"pcbway\", \"oshpark\" or \"generic\", not \"\(name)\"")
         }
-        return try withBoard { link -> Any in
+        let engineName = (arguments["engine"] as? String ?? "").lowercased()
+        guard ["", "kicad", "jspice"].contains(engineName) else { throw ToolError("engine should be \"kicad\" or \"jspice\"") }
+        let engine: BoardLink.FabricationEngine? = engineName == "kicad" ? .kicad : engineName == "jspice" ? .port : nil
+        return try withBoard(needsKiCad: engine == .kicad) { link -> Any in
             let folder = (arguments["folder"] as? String).flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
                 ?? link.boardFile.deletingLastPathComponent()
                     .appendingPathComponent(link.boardFile.deletingPathExtension().lastPathComponent + "-" + (maker == .generic ? "fabrication" : maker.rawValue))
-            let package = try link.fabricate(into: folder, maker: maker)
+            let made = try link.fabricateReporting(into: folder, maker: maker, engine: engine)
+            let package = made.package
             var result: [String: Any] = ["folder": package.folder.path, "gerbers": package.gerbers.map(\.lastPathComponent),
-                                         "drill": package.drill.map(\.lastPathComponent)]
+                                         "drill": package.drill.map(\.lastPathComponent),
+                                         "made_by": made.engine == .kicad ? "KiCad" : "JSpice (KiCad's writers, brought over; a STEP model and a picture need KiCad)"]
+            if !made.unsupported.isEmpty { result["not_as_kicad_writes"] = made.unsupported }
             if let zip = package.zip { result["zip"] = zip.path }
             if let file = package.positions { result["positions"] = file.path }
             if let file = package.bom { result["bom"] = file.path }

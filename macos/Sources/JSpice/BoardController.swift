@@ -472,20 +472,32 @@ final class BoardController: ObservableObject {
         }
     }
 
-    /// The files a board house needs to make the board; for a board house whose limits are known, the board is
-    /// checked against them first, and where it breaks them the user is told what, and asked whether to go on
-    func fabricate(_ maker: KiCadFabrication.Maker) {
-        guard availability == .board, boardFile != nil else { return }
-        guard !maker.services.isEmpty else { return makeFabricationFiles(maker) }
+    /// The files a board house needs to make the board, made by KiCad where it is installed, else (or where `engine`
+    /// asks) by JSpice's own writers, KiCad's brought over, which need no KiCad (they make no STEP model and no
+    /// picture of the board); for a board house whose limits are known, the board is checked against them first, and
+    /// where it breaks them the user is told what, and asked whether to go on
+    func fabricate(_ maker: KiCadFabrication.Maker, engine: BoardLink.FabricationEngine? = nil) {
+        guard canFabricate != nil else { return }
+        guard !maker.services.isEmpty else { return makeFabricationFiles(maker, engine: engine) }
         Task {
-            if await limitsAllowMaking(maker) { makeFabricationFiles(maker) }
+            if await limitsAllowMaking(maker) { makeFabricationFiles(maker, engine: engine) }
         }
+    }
+
+    /// Whether the board's fabrication files can be made, and whether only without KiCad (it is not installed, and
+    /// the board's file is there to be made into them all the same); nil where they cannot
+    private var canFabricate: (boardFile: URL, withoutKiCad: Bool)? {
+        guard let boardFile else { return nil }
+        let withoutKiCad: Bool
+        if case .noKiCad = availability { withoutKiCad = FileManager.default.fileExists(atPath: boardFile.path) } else { withoutKiCad = false }
+        guard availability == .board || withoutKiCad else { return nil }
+        return (boardFile, withoutKiCad)
     }
 
     /// The files a board house needs to make the board (Gerbers, drill files, assembly files), in a folder the user
     /// chooses
-    private func makeFabricationFiles(_ maker: KiCadFabrication.Maker) {
-        guard availability == .board, let boardFile else { return }
+    private func makeFabricationFiles(_ maker: KiCadFabrication.Maker, engine: BoardLink.FabricationEngine?) {
+        guard let (boardFile, withoutKiCad) = canFabricate else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -500,20 +512,24 @@ final class BoardController: ObservableObject {
         Task {
             defer { busy = nil }
             do {
-                let package = try await worker.run { w -> KiCadFabrication.Package in
-                    guard let link = w.link else { throw BoardLink.Failure.noBoard }
-                    return try link.fabricate(into: folder, maker: maker)
+                let made = try await worker.run { w -> BoardLink.Fabricated in
+                    let link = w.link ?? BoardLink(boardFile: boardFile, installation: nil)
+                    return try link.fabricateReporting(into: folder, maker: maker, engine: withoutKiCad ? .port : engine)
                 }
                 failure = nil
-                if let report = package.drc { drc = report }
-                showMade(package, maker: maker)
+                if let report = made.package.drc { drc = report }
+                showMade(made, maker: maker)
             } catch {
                 failure = "\(error)"
             }
         }
     }
 
-    private func showMade(_ package: KiCadFabrication.Package, maker: KiCadFabrication.Maker) {
+    /// The same by JSpice's own writers, whether KiCad is installed or not
+    func fabricateWithoutKiCad(_ maker: KiCadFabrication.Maker) { fabricate(maker, engine: .port) }
+
+    private func showMade(_ made: BoardLink.Fabricated, maker: KiCadFabrication.Maker) {
+        let package = made.package
         let alert = NSAlert()
         alert.messageText = "The fabrication files are made"
         var lines = ["\(package.gerbers.count) Gerber files and \(package.drill.count) drill files" + (package.zip != nil ? ", zipped for upload" : "") + "."]
@@ -521,6 +537,12 @@ final class BoardController: ObservableObject {
         if package.step != nil { lines.append("A STEP model of the board for enclosure design.") }
         if let report = package.drc, !report.isClean {
             lines.append("The design rules check found \(report.violations.count) problems and \(report.unconnected.count) unrouted connections: see the PCB view.")
+        }
+        if made.engine == .port {
+            lines.append("Made by JSpice's own writers (KiCad's, brought over), without KiCad. A STEP model of the board and a picture of it need KiCad.")
+            if !made.unsupported.isEmpty {
+                lines.append("Not written as KiCad writes it: \(made.unsupported.joined(separator: "; ")). Look at the files in a Gerber viewer before ordering.")
+            }
         }
         if maker != .generic { lines.append("Upload the zip to \(maker.title).") }
         alert.informativeText = lines.joined(separator: "\n")
@@ -592,8 +614,10 @@ final class BoardController: ObservableObject {
             let alone = limits.alone(project: shownProject)
             return limits.violations(in: BoardDRC(board: shownBoard.copy(), project: alone.project, designRules: alone.designRules).report())
         }
+        // (without KiCad too: the check is JSpice's own, of the board's file)
+        let file = boardFile
         return try? await worker.run { w -> [KiCadFabrication.Violation] in
-            guard let link = w.link else { throw BoardLink.Failure.noBoard }
+            guard let link = w.link ?? file.map({ BoardLink(boardFile: $0, installation: nil) }) else { throw BoardLink.Failure.noBoard }
             return try link.fabricationViolations(limits)
         }
     }

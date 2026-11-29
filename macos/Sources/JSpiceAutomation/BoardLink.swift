@@ -478,10 +478,43 @@ public final class BoardLink {
         try KiCadFabrication(installation: kicad()).render(saved(), to: file, side: side)
     }
 
+    /// What made a board's fabrication files
+    public enum FabricationEngine: String, Sendable {
+        /// KiCad's command line (kicad-cli), with a STEP model, a picture of the board and the drill map
+        case kicad = "KiCad"
+        /// KiCadRouter's BoardFabrication, the port of KiCad's own writers, without KiCad
+        case port = "JSpice"
+    }
+
+    /// The fabrication files made, by what, and what the board has that JSpice's own writers do not write as KiCad
+    /// does (none where KiCad made them)
+    public struct Fabricated: Sendable {
+        public var package: KiCadFabrication.Package
+        public var engine: FabricationEngine
+        public var unsupported: [String]
+    }
+
     /// The files a board house needs, in `folder`
     public func fabricate(into folder: URL, maker: KiCadFabrication.Maker) throws -> KiCadFabrication.Package {
+        try fabricateReporting(into: folder, maker: maker).package
+    }
+
+    /// The files a board house needs, in `folder`: made by KiCad's command line where KiCad is installed, else by
+    /// JSpice's own writers (KiCad's, brought over: the same Gerbers, drill files and position file, without the STEP
+    /// model, the picture and the drill map, which need KiCad), or by the one `engine` asks for
+    public func fabricateReporting(into folder: URL, maker: KiCadFabrication.Maker,
+                                   engine: FabricationEngine? = nil) throws -> Fabricated {
+        if engine == .port || (engine == nil && problem != nil) {
+            // (the board as its file has it: KiCad's editor, where it is reached, saves it first)
+            if let live = live() { try live.api.save(live.document) }
+            guard exists else { throw Failure.noBoard }
+            let board = try KiCadBoard.read(boardFile)
+            let made = try BoardFabrication().package(boardFile, into: folder, maker: maker, bom: KiCadFabrication.bom(board))
+            return Fabricated(package: made.package, engine: .port, unsupported: made.unsupported)
+        }
         let file = try saved()
         let board = try KiCadBoard.read(file)
-        return try KiCadFabrication(installation: kicad()).package(file, into: folder, maker: maker, bom: KiCadFabrication.bom(board))
+        let package = try KiCadFabrication(installation: kicad()).package(file, into: folder, maker: maker, bom: KiCadFabrication.bom(board))
+        return Fabricated(package: package, engine: .kicad, unsupported: [])
     }
 }
