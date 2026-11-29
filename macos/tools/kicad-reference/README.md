@@ -318,6 +318,19 @@ are under KiCad's license, the GNU General Public License version 3 or later (se
   of the other fixtures' boards with theirs: `teardrops`' random-74-25 (teardrops made again before the fill),
   `regressions`' edited-95-13 (a rules file, custom pads, a rectangle of no height) and `flashing`'s flashing.kicad_pcb
   (pads and vias kept only on the layers connected to them).
+- `panels.py`: KiCad's own side of a panel the port made (`panels.py PLAN.json`; `PanelTests` writes the plan: the
+  panel's file, the boards it is of, and for each copy which board, the angle and centre KiCad's Rotate turns it by,
+  the vector its Move moves it by, nm, and its references' suffix). Through KiCad's `pcbnew` module: the same grid made
+  by KiCad, the first board opened and each other copy appended into it by KiCad's own append
+  (`PCB_IO_KICAD_SEXPR.LoadBoard` with a board to append to, what File ▸ Append Board reads a board with: new ids,
+  nets by name, groups' members by their new ids), each copy's items turned and moved by KiCad's own Rotate and Move,
+  saved as `PANEL.grid.kicad_pcb`; the port's panel and each board as KiCad reads and writes them again
+  (`.resaved.kicad_pcb`); and `PANEL.panel` (JSON): for each copy, the board's items pcbnew does not find on the panel
+  at their place (kind, layers, net, sizes and points to the nanometre, a zone's fills too; a footprint of a copy
+  turned half round within a nanometre, as KiCad reads its drawings' and pads' points from the file, from the
+  footprint's place and their own), the panel's items that
+  are no copy's, and the panel's outline as KiCad makes a polygon of it (outlines, holes, area). `PanelTests` checks
+  the port's panels (`Panel`) by it, and by `drc.py`, `fills.py` and `fabrication.py` of the panel and its boards.
 - `placed.py`: boards' texts and footprints as KiCad reads them (`placed.py BOARD.kicad_pcb...`, JSON on standard
   output): each text's words, layer, place, angle, size, pen, bold, italic, kept upright, mirrored and
   justification, beside what KiCad's Add Text gives a new text on its layer by the board's project, and each

@@ -1,0 +1,26 @@
+{
+  "description" : {
+    "bite_diameter" : 0.8,
+    "bite_pitch" : 1.05,
+    "bite_setback" : 0.1,
+    "columns" : 2,
+    "corner_radius" : 0,
+    "fiducial_copper" : 1,
+    "fiducial_mask" : 2,
+    "fiducials" : false,
+    "mixed" : "none",
+    "rail_width" : 6,
+    "rails" : "leftRight",
+    "reference_suffix" : "",
+    "rotated" : "none",
+    "rows" : 2,
+    "separation" : "mouseBites",
+    "spacing" : 1.5,
+    "tab_count" : 0,
+    "tab_spacing" : 20,
+    "tab_width" : 4,
+    "tooling_hole_diameter" : 3.2,
+    "v_cut_layer" : "Cmts.User",
+    "v_cut_text" : "V-CUT"
+  }
+}

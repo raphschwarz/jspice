@@ -1,0 +1,30 @@
+{
+  "description" : {
+    "bite_diameter" : 0.5,
+    "bite_pitch" : 1,
+    "bite_setback" : 0.25,
+    "columns" : 3,
+    "corner_radius" : 0,
+    "fiducial_copper" : 1,
+    "fiducial_mask" : 2,
+    "fiducials" : true,
+    "mixed" : "none",
+    "rail_width" : 6,
+    "rails" : "frame",
+    "reference_suffix" : "",
+    "rotated" : "rows",
+    "rows" : 2,
+    "separation" : "mouseBites",
+    "spacing" : 1.5,
+    "tab_count" : 3,
+    "tab_spacing" : 0,
+    "tab_width" : 5,
+    "tooling_hole_diameter" : 2,
+    "v_cut_layer" : "Cmts.User",
+    "v_cut_text" : "V-CUT"
+  },
+  "fiducial" : {
+    "footprint" : "(footprint \"Fiducial_1mm_Mask2mm\"\n\t(version 20260206)\n\t(generator \"kicad-footprint-generator\")\n\t(layer \"F.Cu\")\n\t(descr \"Fiducial, circular marking, 1mm bare copper, 2mm soldermask opening (Level A)\")\n\t(tags \"fiducial\")\n\t(property \"Reference\" \"REF**\"\n\t\t(at 0 -1.95 0)\n\t\t(layer \"F.SilkS\")\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1 1)\n\t\t\t\t(thickness 0.15)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Value\" \"Fiducial_1mm_Mask2mm\"\n\t\t(at 0 1.95 0)\n\t\t(layer \"F.Fab\")\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1 1)\n\t\t\t\t(thickness 0.15)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"KiLib_Generator\" \"fiducial\"\n\t\t(at 0 0 0)\n\t\t(layer \"F.SilkS\")\n\t\t(hide yes)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1 1)\n\t\t\t\t(thickness 0.15)\n\t\t\t)\n\t\t)\n\t)\n\t(attr smd exclude_from_bom)\n\t(duplicate_pad_numbers_are_jumpers no)\n\t(fp_circle\n\t\t(center 0 0)\n\t\t(end 1.25 0)\n\t\t(stroke\n\t\t\t(width 0.05)\n\t\t\t(type solid)\n\t\t)\n\t\t(fill no)\n\t\t(layer \"F.CrtYd\")\n\t)\n\t(fp_circle\n\t\t(center 0 0)\n\t\t(end 1 0)\n\t\t(stroke\n\t\t\t(width 0.1)\n\t\t\t(type solid)\n\t\t)\n\t\t(fill no)\n\t\t(layer \"F.Fab\")\n\t)\n\t(fp_text user \"${REFERENCE}\"\n\t\t(at 0 0 0)\n\t\t(layer \"F.Fab\")\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 0.5 0.5)\n\t\t\t\t(thickness 0.08)\n\t\t\t)\n\t\t)\n\t)\n\t(pad \"\" smd circle\n\t\t(at 0 0)\n\t\t(size 1 1)\n\t\t(property pad_prop_fiducial_glob)\n\t\t(layers \"F.Cu\" \"F.Mask\")\n\t\t(solder_mask_margin 0.5)\n\t\t(clearance 0.6)\n\t)\n\t(embedded_fonts no)\n)\n",
+    "lib_id" : "Fiducial:Fiducial_1mm_Mask2mm"
+  }
+}

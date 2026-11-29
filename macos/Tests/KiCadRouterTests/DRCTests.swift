@@ -60,8 +60,15 @@ final class DRCTests: XCTestCase {
 
     /// BoardDRC of the boards `files` against kicad-cli's (NAME.drc beside each; one without is left out): what was
     /// compared, how many boards, and each difference
-    static func compare(_ files: [URL]) throws -> (summary: String, boards: Int, differences: [String]) {
+    /// The port's report of each board `compare` last compared, by its file's path (for what KiCad may find or not)
+    nonisolated(unsafe) static var lastReports: [String: BoardDRC.Report] = [:]
+    /// And the violations KiCad found and it did not, and it found and KiCad did not (as `key`s)
+    nonisolated(unsafe) static var lastViolations: [String: (missing: [String], extra: [String])] = [:]
+
+    /// (`leavingOut`: items whose violations are not compared, KiCad's or the port's, counted in the summary)
+    static func compare(_ files: [URL], leavingOut: Set<String> = []) throws -> (summary: String, boards: Int, differences: [String]) {
         var boards = 0, found = 0, exactUnconnected = 0, descriptions = 0, ambiguousBoards = 0, unsureFound = 0
+        var leftOut = 0
         var ruleBoards = 0, unsupportedBoards = 0
         var unsupported: [String: Int] = [:]
         var differences: [String] = []
@@ -71,6 +78,10 @@ final class DRCTests: XCTestCase {
             let reportURL = file.deletingPathExtension().appendingPathExtension("drc")
             guard let data = try? Data(contentsOf: reportURL) else { continue }
             var report = try KiCadFabrication.parseDRC(data)
+            if !leavingOut.isEmpty {
+                leftOut += report.violations.filter { $0.items.contains { leavingOut.contains($0.uuid) } }.count
+                report.violations.removeAll { $0.items.contains { leavingOut.contains($0.uuid) } }
+            }
             // (the board itself, which KiCad gives a new uuid each time it reads it, by the port's uuid for it)
             for (i, v) in report.violations.enumerated() {
                 for (j, item) in v.items.enumerated() where item.description == "PCB" {
@@ -95,6 +106,7 @@ final class DRCTests: XCTestCase {
                 continue
             }
             var ourViolations = ourReport.violations
+            ourViolations.removeAll { $0.items.contains { leavingOut.contains($0) } }
             // (a check KiCad stopped at its limit of: which it found first goes by its threads, so only that the port
             // stops at the limit too)
             var capped: Set<String> = []
@@ -189,6 +201,7 @@ final class DRCTests: XCTestCase {
             // them happens to hold first; left out of both, and counted)
             let unsureBefore = report.violations.count + ourViolations.count
             let unsureReport = unlimited ?? ourReport
+            lastReports[file.path] = unsureReport
             report.violations.removeAll { unsureReport.isUnsure($0.type, $0.items.map(\.uuid)) }
             ourViolations.removeAll { unsureReport.isUnsure($0.type, $0.items) }
             unsureFound += unsureBefore - report.violations.count - ourViolations.count
@@ -297,6 +310,7 @@ final class DRCTests: XCTestCase {
             let missing = Self.minus(theirs, ours), extra = Self.minus(ours, theirs)
             for m in missing { all.append("\(name): KiCad finds, ours does not: \(m)") }
             for e in extra { all.append("\(name): ours finds, KiCad does not: \(e)") }
+            lastViolations[file.path] = (missing, extra)
             for m in missing.prefix(5) { differences.append("\(name): KiCad finds, ours does not: \(m)") }
             for e in extra.prefix(5) { differences.append("\(name): ours finds, KiCad does not: \(e)") }
         }
@@ -310,7 +324,8 @@ final class DRCTests: XCTestCase {
               + byType.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")
               + " (\(exactUnconnected) of the missing connections between the same items as KiCad's)"
               + (ambiguousBoards > 0 ? "; \(ambiguousBoards) boards with arcs KiCad may join or not, their connections not compared" : "")
-              + (unsureFound > 0 ? "; \(unsureFound) violations KiCad may find or not left out" : ""))
+              + (unsureFound > 0 ? "; \(unsureFound) violations KiCad may find or not left out" : "")
+              + (leftOut > 0 ? "; \(leftOut) of KiCad's violations of items left out" : ""))
         return (summary, boards, differences)
     }
 
