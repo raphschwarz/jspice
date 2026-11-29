@@ -56,6 +56,10 @@ each time it is run on the same board, and runs on items with no BOARD_ITEM behi
   with an end in two pads' hulls, the first pad to find it drags it. (The order of the footprint's zones' triangles
   among what the router tool hands the dragger, which FindItemsByParent takes from a hash set, changes nothing the
   dragger does: they are not routable, and it only moves them.) The Swift port takes them all in the same orders.
+- The PCB Calculator's transmission lines (pcb_calculator/transline/transline.cpp's TRANSLINE::Init) ask the
+  desktop for its window colour, for the fields they mark; kicad-transline has no desktop, and they are left with
+  the colour they start with (which field is marked how is told by which of a line's colours it is given, not by
+  the colour).
 
 patch.py changes only what it has not changed already, so it can be run on sources it has changed before.
 
@@ -372,6 +376,14 @@ def main():
     patch(f"{router}/pns_component_dragger.cpp",
           "    for( ITEM* item : m_fixedItems )\n",
           "    for( ITEM* item : bySerial( m_fixedItems ) ) // (kicad-reference)\n")
+
+    patch(f"{src}/pcb_calculator/transline/transline.cpp",
+          "    wxColour wxcol = wxSystemSettings::GetColour( wxSYS_COLOUR_WINDOW );\n"
+          "    okCol          = KIGFX::COLOR4D( wxcol );\n"
+          "    okCol.r        = wxcol.Red() / 255.0;\n"
+          "    okCol.g        = wxcol.Green() / 255.0;\n"
+          "    okCol.b        = wxcol.Blue() / 255.0;\n",
+          "    // (kicad-reference: no desktop to ask for its window colour)\n")
 
 
 if __name__ == "__main__":

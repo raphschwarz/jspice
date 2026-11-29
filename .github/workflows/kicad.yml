@@ -44,10 +44,13 @@ jobs:
           path: ${{ runner.temp }}/kicad-reference
           key: kicad-reference-10.0.8-${{ hashFiles('macos/tools/kicad-reference/build.sh', 'macos/tools/kicad-reference/stubs.cpp', 'macos/tools/kicad-reference/patch.py') }}
           restore-keys: kicad-reference-10.0.8-
-      - name: KiCad's own geometry and router code, built
+      - name: KiCad's own geometry, router and transmission line code, built
+        # (2000 random transmission lines of each kind with them, analysed and synthesised by KiCad's PCB Calculator's
+        # and Board Setup's code, a new seed each run)
         run: |
           sudo apt-get install -y --no-install-recommends g++ libwxgtk3.2-dev libboost-dev libglm-dev
-          KICAD_REFERENCE_BUILD="$RUNNER_TEMP/kicad-reference" macos/tools/kicad-reference/build.sh 2000
+          KICAD_REFERENCE_BUILD="$RUNNER_TEMP/kicad-reference" KICAD_TRANSLINE_SEED="$GITHUB_RUN_NUMBER" \
+            macos/tools/kicad-reference/build.sh 2000
       - name: 1000 random boards routed by KiCad's router
         # (a new seed each run: the run number, which the boards' names carry)
         run: |
@@ -172,6 +175,7 @@ jobs:
           KICAD_GEOMETRY_REFERENCE: ${{ runner.temp }}/kicad-reference/kicad-geometry-2000.json
           KICAD_CLIPPER_REFERENCE: ${{ runner.temp }}/kicad-reference/kicad-clipper-2000.json
           KICAD_ARC_GEOMETRY_REFERENCE: ${{ runner.temp }}/kicad-reference/kicad-arc-geometry-2000.json
+          KICAD_TRANSLINE_REFERENCE: ${{ runner.temp }}/kicad-reference/kicad-transline-2000.json
           KICAD_ROUTER_REFERENCE: ${{ runner.temp }}/kicad-reference/routes-1000.json:${{ runner.temp }}/kicad-reference/routes-shove-400.json:${{ runner.temp }}/kicad-reference/routes-drag-400.json:${{ runner.temp }}/kicad-reference/routes-diffpair-100.json:${{ runner.temp }}/board-routes.json:${{ runner.temp }}/board-shove-routes.json:${{ runner.temp }}/board-drag-routes.json:${{ runner.temp }}/board-diffpair-routes.json:${{ runner.temp }}/kicad-reference/routes-arcs-200.json:${{ runner.temp }}/kicad-reference/routes-arcs-drag-150.json:${{ runner.temp }}/board-arc-routes.json:${{ runner.temp }}/board-arc-drag-routes.json:${{ runner.temp }}/kicad-reference/routes-meander-300.json:${{ runner.temp }}/kicad-reference/routes-dpmeander-200.json:${{ runner.temp }}/board-meander-routes.json:${{ runner.temp }}/kicad-reference/routes-cdrag-300.json:${{ runner.temp }}/board-cdrag-routes.json:${{ runner.temp }}/kicad-reference/routes-mdrag-300.json:${{ runner.temp }}/board-mdrag-routes.json
           KICAD_BOARD_REFERENCE: ${{ runner.temp }}/boards
           KICAD_STACKUP_REFERENCE: ${{ runner.temp }}/stackups

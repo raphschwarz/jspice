@@ -1,14 +1,17 @@
 # KiCad reference
 
 The tools used to check JSpice's board router (`Sources/KiCadRouter`, ported from KiCad's) against KiCad's own code:
-programs linked with KiCad 10.0.8's geometry library (`libs/kimath`), its polygon clipper (`thirdparty/clipper2`) and
-its PCB editor's router (`pcbnew/router`), compiled from KiCad's sources as they are. They link KiCad's code, so they
+programs linked with KiCad 10.0.8's geometry library (`libs/kimath`), its polygon clipper (`thirdparty/clipper2`),
+its PCB editor's router (`pcbnew/router`) and its transmission line calculations (`common/transline_calculations`,
+`pcb_calculator/transline`), compiled from KiCad's sources as they are. They link KiCad's code, so they
 are under KiCad's license, the GNU General Public License version 3 or later (see `../../KICAD-NOTICE.md`).
 
 - `build.sh`: fetches the parts of KiCad's sources these need from KiCad's GitLab, compiles them (with a C++20
   compiler, wxWidgets 3.2, and Boost's and GLM's headers: on Ubuntu, `g++ libwxgtk3.2-dev libboost-dev libglm-dev`) and builds the
   programs. With no argument it writes the router tests' fixtures; with a number, sets of that many cases of each kind
-  for `KICAD_GEOMETRY_REFERENCE`, `KICAD_CLIPPER_REFERENCE` and `KICAD_ARC_GEOMETRY_REFERENCE`. It compiles KiCad's
+  for `KICAD_GEOMETRY_REFERENCE`, `KICAD_CLIPPER_REFERENCE`, `KICAD_ARC_GEOMETRY_REFERENCE` and
+  `KICAD_TRANSLINE_REFERENCE` (`KICAD_REFERENCE_ONLY=transline` builds `kicad-transline` alone, without compiling
+  the router). It compiles KiCad's
   code with `NDEBUG`, as KiCad's release builds are compiled: KiCad's plain assertions are left out, as they are in
   the KiCad its users run, which goes on past one of them (the shove's, that a via it moves ends a line's first or
   last segment, which it need not when the line has arcs). Built from 10.0.8, it makes every fixture below that it
@@ -909,6 +912,23 @@ are under KiCad's license, the GNU General Public License version 3 or later (se
   goes round for ever (KiCad's copy crashes on them: each case runs in a child process, and those are marked as such).
   `ClipperTests.swift` checks the port gives the same, point for point and z value for z value, and finishes where
   KiCad's copy crashes. `kicad-clipper COUNT SEED` makes other random cases than `build.sh`'s.
+- `transline.cpp`: KiCad's transmission line calculations, run by KiCad's own code, for `TranslineTests` (the
+  port's `Transline.swift` and `TrackImpedance.swift`): `kicad-transline COUNT [SEED]` makes COUNT random lines of
+  each kind (microstrip, coupled microstrips, stripline, coupled striplines, coplanar waveguide with and without a
+  ground plane), analysed or synthesised as KiCad's PCB Calculator runs them: its Transmission Lines page's own classes
+  (`MICROSTRIP_UI`, `C_MICROSTRIP`, `STRIPLINE_UI`, `C_STRIPLINE`, `COPLANAR`, `GROUNDEDCOPLANAR`), with this program
+  as their dialog (the fields they read, the fields and result lines they write, the fields they mark with a warning
+  or an error); and COUNT random tracks and differential pairs of each kind worked out as the Board Setup's Tuning
+  Profiles page works them out (a track's width for an impedance, a pair's width at a gap or gap at a width, their
+  delay: `MICROSTRIP`, `STRIPLINE`, `COUPLED_MICROSTRIP` and `COUPLED_STRIPLINE` given their parameters as
+  `panel_setup_tuning_profile_info.cpp` gives them; the page itself needs KiCad's windows). Every number is written
+  as the bits of its double, and the port must give the same bits: where KiCad's compiler makes a product of
+  `pow( x, 2.0 )` the port writes the product (glibc's `pow` is now and then a bit off it), and `acosh` and `atanh`
+  are the math library's, as in KiCad's own builds (its precompiled headers bring `config.h`'s `HAVE_CMATH_ACOSH`
+  and `HAVE_CMATH_ATANH` into these files, and KiCad 10.0.8's `_pcb_calculator.kiface` calls the library's; `build.sh`
+  defines them for the same reason). A calculation that does not end (`COUPLED_MICROSTRIP::synth_width`'s Newton's
+  method has no limit to its rounds) is stopped after two seconds and written as `"hang"`. The router tests'
+  fixture, `kicad-transline.json`, is `kicad-transline 60`.
 - `patch.py`: the changes `build.sh` makes to KiCad's router before building it, so it answers the same each
   run and runs on items with no board item behind them: obstacles met at the same place are ordered by when their
   items were made rather than by their addresses in memory; a node's items go into a branch, and a branch's changes
@@ -927,7 +947,9 @@ are under KiCad's license, the GNU General Public License version 3 or later (se
   to it: it is made to wrap round in unsigned ints, which C++ defines, as the port wraps it. A footprint's drag takes
   the pads it drags and the tracks it moves whole in the order they were made, rather than in sets of pointers', and
   the joints of tracks ending in a pad's hull in the order of their places rather than a hash map's; and a copy keeps
-  its original's serial number, which `router.cpp`'s rules take a moved pad's rules by.
+  its original's serial number, which `router.cpp`'s rules take a moved pad's rules by. And the PCB Calculator's
+  transmission lines do not ask the desktop for its window colour (`TRANSLINE::Init`), which `kicad-transline` has
+  none to give: which field they mark how is told by which of a line's own colours they hand over.
 - `stubs.cpp`: what the router and KiCad's settings call from the rest of KiCad, as these programs need it (no
   program object, no settings folder, no boards), the hook `router.cpp` answers that last question through, and the
   stop where KiCad's router would do what is undefined (`kicadReferenceUndefined`).
