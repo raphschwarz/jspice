@@ -1357,6 +1357,29 @@ extension ElementKind {
         ParamSpec("xti", "Saturation current temperature exponent (XTI)", unit: "", default: 3, range: 0...6, log: false, advanced: true),
         ParamSpec("kf", "Flicker noise coefficient (KF)", unit: "", default: 0, range: 0...1e-12, log: false, advanced: true),
         ParamSpec("af", "Flicker noise exponent (AF)", unit: "", default: 1, range: 0.5...2, log: false, advanced: true),
+        // the sidewall's current and capacitance (for the diode's whole perimeter: a card's JSW, CJP and JTUNSW times PJ)
+        ParamSpec("isw", "Sidewall saturation current (JSW × PJ)", unit: "A", default: 0, range: 0...1e-6, log: false, advanced: true),
+        ParamSpec("ns", "Sidewall emission coefficient (NS, 0: the junction's, its current added to IS)", unit: "", default: 0, range: 0...4, log: false, advanced: true),
+        ParamSpec("cjsw", "Sidewall capacitance at 0 V (CJP × PJ)", unit: "F", default: 0, range: 0...1e-9, log: false, advanced: true),
+        ParamSpec("vjsw", "Sidewall junction potential (PHP)", unit: "V", default: 1, range: 0.2...1.5, log: false, advanced: true),
+        ParamSpec("mjsw", "Sidewall grading coefficient (MJSW)", unit: "", default: 0.33, range: 0.01...0.9, log: false, advanced: true),
+        ParamSpec("fcs", "Sidewall forward-bias depletion coefficient (FCS)", unit: "", default: 0.5, range: 0...0.95, log: false, advanced: true),
+        // the recombination and tunnelling currents
+        ParamSpec("isr", "Recombination saturation current (ISR, 0: none)", unit: "A", default: 0, range: 0...1e-6, log: false, advanced: true),
+        ParamSpec("nr", "Recombination emission coefficient (NR)", unit: "", default: 2, range: 0.5...5, log: false, advanced: true),
+        ParamSpec("jtun", "Tunnelling saturation current (JTUN, 0: none)", unit: "A", default: 0, range: 0...1e-6, log: false, advanced: true),
+        ParamSpec("jtunsw", "Sidewall tunnelling saturation current (JTUNSW × PJ, 0: none)", unit: "A", default: 0, range: 0...1e-6, log: false, advanced: true),
+        ParamSpec("ntun", "Tunnelling emission coefficient (NTUN)", unit: "", default: 30, range: 1...100, log: false, advanced: true),
+        ParamSpec("xtitun", "Tunnelling current temperature exponent (XTITUN)", unit: "", default: 3, range: 0...10, log: false, advanced: true),
+        ParamSpec("keg", "Band gap factor for tunnelling (KEG)", unit: "", default: 1, range: 0...2, log: false, advanced: true),
+        // temperature coefficients
+        ParamSpec("tcv", "Breakdown voltage temperature coefficient (TCV)", unit: "V/K", default: 0, range: -0.01...0.01, log: false, advanced: true),
+        ParamSpec("trs1", "Series resistance temperature coefficient (TRS1)", unit: "1/K", default: 0, range: -0.01...0.01, log: false, advanced: true),
+        ParamSpec("trs2", "Series resistance second temperature coefficient (TRS2)", unit: "1/K²", default: 0, range: -1e-4...1e-4, log: false, advanced: true),
+        ParamSpec("ttt1", "Transit time temperature coefficient (TTT1)", unit: "1/K", default: 0, range: -0.01...0.01, log: false, advanced: true),
+        ParamSpec("ttt2", "Transit time second temperature coefficient (TTT2)", unit: "1/K²", default: 0, range: -1e-4...1e-4, log: false, advanced: true),
+        ParamSpec("tm1", "Grading coefficient temperature coefficient (TM1)", unit: "1/K", default: 0, range: -0.01...0.01, log: false, advanced: true),
+        ParamSpec("tm2", "Grading coefficient second temperature coefficient (TM2)", unit: "1/K²", default: 0, range: -1e-4...1e-4, log: false, advanced: true),
     ]
 
     /// Real parts this symbol can behave like, chosen in the inspector; the first one matches the parameter defaults

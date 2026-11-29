@@ -19,6 +19,8 @@ final class SmallSignalTests: XCTestCase {
         let probes: [Probe]
         let example: String?
         let parts: [Part]?
+        /// The circuit's temperature, where not the nominal 27 °C
+        let temperature: Double?
     }
 
     struct Probe: Decodable {
@@ -64,7 +66,8 @@ final class SmallSignalTests: XCTestCase {
         let reference = try JSONDecoder().decode(Reference.self, from: Data(contentsOf: url))
         var table = ["Small-signal analysis against \(reference.ngspice) (largest differences within 60 dB of each peak):"]
         for test in reference.cases {
-            let circuit = try circuit(test)
+            var circuit = try circuit(test)
+            if let temperature = test.temperature { circuit.settings.temperature = temperature }
             let source = try XCTUnwrap(circuit.elements.firstIndex { $0.name == test.source }, test.id)
             let simulator = Simulator.settled(circuit, holding: source, duration: test.settle)
             XCTAssertFalse(simulator.isFailed, test.id)

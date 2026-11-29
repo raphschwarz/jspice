@@ -179,7 +179,7 @@ final class DeviceModelTests: XCTestCase {
         R2 in z 1k
         D2 0 z DZ
         .model DR D(IS=2.5n RS=0.6 N=1.8 CJO=4p M=0.33 VJ=0.7 TT=6n BV=100 IBV=100n IKF=0.1 EG=1.11 XTI=3 TCV=0)
-        .model DZ D(IS=1f N=1.1 RS=2 BV=5.1 IBV=5m NBV=1.5 CJO=50p ISR=1n)
+        .model DZ D(IS=1f N=1.1 RS=2 BV=5.1 IBV=5m NBV=1.5 CJO=50p ISR=1n CTA=1m)
         .end
         """
         let imported = SpiceNetlist.parse(text)
@@ -194,7 +194,8 @@ final class DeviceModelTests: XCTestCase {
         XCTAssertEqual(d2.kind, .zener)
         XCTAssertEqual(d2.params["breakdown"], 5.1)
         XCTAssertEqual(d2.params["nbv"], 1.5)
-        XCTAssertTrue(imported.warnings.contains { $0.contains("D2") && $0.contains("ISR") }, "\(imported.warnings)")
+        XCTAssertEqual(d2.params["isr"], 1e-9)
+        XCTAssertTrue(imported.warnings.contains { $0.contains("D2") && $0.contains("CTA") && !$0.contains("ISR") }, "\(imported.warnings)")
         XCTAssertFalse(imported.warnings.contains { $0.contains("D1") }, "TCV=0 makes no difference: \(imported.warnings)")
         let (circuit, _) = try SpiceNetlist.circuit(from: text)
         let deck = SpiceNetlist.export(circuit)
@@ -207,6 +208,57 @@ final class DeviceModelTests: XCTestCase {
             NetlistPart(kind: .resistor, name: "R1", params: ["resistance": 1000], connections: ["a": "z", "b": "GND"]),
         ])
         XCTAssertTrue(SpiceNetlist.export(drawn).contains("BV=5.1 IBV=0.005"), SpiceNetlist.export(drawn))
+    }
+
+    /// A diode card's sidewall (per unit of the perimeter PJ, from the line or its model, times M), recombination and
+    /// tunnelling currents and temperature coefficients are read and written back as a card ngspice reads the same
+    func testImportedDiodeSidewallAndTunnelling() throws {
+        let text = """
+        sidewall
+        V1 in 0 5
+        R1 in a 1k
+        D1 a 0 DS PJ=4
+        D2 a 0 DS 2 M=3
+        D3 a 0 DP
+        .model DS D(IS=1e-14 JSW=2e-15 NS=1.2 CJO=1p CJSW=0.5p PHP=0.8 MJSW=0.25 FCS=0.6 ISR=3e-11 NR=2.2 JTUN=1e-13
+        + JTUNSW=4e-14 NTUN=25 XTITUN=4 KEG=0.9 TCV=0.01 TRS=2m TRS2=1e-5 TTT1=3m TTT2=1e-5 TM1=1m TM2=5e-6 RS=2)
+        .model DP D(IS=1e-14 ISW=1e-15 PJ=2)
+        .end
+        """
+        let imported = SpiceNetlist.parse(text)
+        XCTAssertTrue(imported.warnings.isEmpty, "\(imported.warnings)")
+        func p(_ name: String, _ key: String) throws -> Double {
+            try XCTUnwrap(imported.parts.first { $0.name == name }?.params[key], "\(name) \(key)")
+        }
+        // the line's perimeter
+        XCTAssertEqual(try p("D1", "isw"), 8e-15, accuracy: 1e-27)
+        XCTAssertEqual(try p("D1", "cjsw"), 2e-12, accuracy: 1e-24)
+        XCTAssertEqual(try p("D1", "jtunsw"), 1.6e-13, accuracy: 1e-25)
+        XCTAssertEqual(try p("D1", "jtun"), 1e-13, accuracy: 1e-25)
+        for (key, value) in [("ns", 1.2), ("vjsw", 0.8), ("mjsw", 0.25), ("fcs", 0.6), ("isr", 3e-11), ("nr", 2.2), ("ntun", 25),
+                             ("xtitun", 4), ("keg", 0.9), ("tcv", 0.01), ("trs1", 2e-3), ("trs2", 1e-5), ("ttt1", 3e-3),
+                             ("ttt2", 1e-5), ("tm1", 1e-3), ("tm2", 5e-6)] {
+            XCTAssertEqual(try p("D1", key), value, accuracy: abs(value) * 1e-12, key)
+        }
+        // no perimeter, no sidewall; an area of 2 and M of 3 scale the junction's currents
+        XCTAssertEqual(try p("D2", "isw"), 0)
+        XCTAssertEqual(try p("D2", "cjsw"), 0)
+        XCTAssertEqual(try p("D2", "jtun"), 6e-13, accuracy: 1e-25)
+        XCTAssertEqual(try p("D2", "isr"), 18e-11, accuracy: 1e-23)
+        XCTAssertEqual(try p("D2", "rs"), 2.0 / 6, accuracy: 1e-12)
+        // the model's perimeter, and ISW for JSW
+        XCTAssertEqual(try p("D3", "isw"), 2e-15, accuracy: 1e-27)
+        // written back for a perimeter of 1
+        let (circuit, _) = try SpiceNetlist.circuit(from: text)
+        let deck = SpiceNetlist.export(circuit)
+        for word in ["JSW=8e-15", "NS=1.2", "CJP=2e-12", "PHP=0.8", "MJSW=0.25", "FCS=0.6", "ISR=3e-11", "NR=2.2", "JTUN=1e-13",
+                     "JTUNSW=1.6e-13", "NTUN=25", "XTITUN=4", "KEG=0.9", "TCV=0.01", "TRS1=0.002", "TRS2=1e-05", "TTT1=0.003",
+                     "TM1=0.001", "TM2=5e-06", "PJ=1"] {
+            XCTAssertTrue(deck.contains(word), "\(word) in \(deck)")
+        }
+        let reread = SpiceNetlist.parse(deck)
+        XCTAssertEqual(reread.parts.first { $0.name == "D1" }?.params["isw"] ?? 0, 8e-15, accuracy: 1e-27)
+        XCTAssertTrue(reread.warnings.isEmpty, "\(reread.warnings)")
     }
 
     /// A transistor's substrate junction, excess phase and resistances' temperature coefficients are read from its card

@@ -150,6 +150,16 @@ def diode_card(p, kind):
             value = 0.01 / math.exp(LED_FORWARD[int(param(p, 'color'))] / (param(p, 'emission') * VT))
         if name in ('BV', 'NBV', 'IKF', 'IKR', 'RS') and value <= 0: continue
         words.append('%s=%.12g' % (name, abs(value)))
+    # the sidewall's, recombination and tunnelling currents and the temperature coefficients where they are off their
+    # defaults (ngspice has these currents only when given; NS given is the sidewall's own characteristic), the sidewall's
+    # for the whole perimeter (PJ 1)
+    for name, key in [('JSW', 'isw'), ('NS', 'ns'), ('CJP', 'cjsw'), ('PHP', 'vjsw'), ('MJSW', 'mjsw'), ('FCS', 'fcs'),
+                      ('ISR', 'isr'), ('NR', 'nr'), ('JTUN', 'jtun'), ('JTUNSW', 'jtunsw'), ('NTUN', 'ntun'),
+                      ('XTITUN', 'xtitun'), ('KEG', 'keg'), ('TCV', 'tcv'), ('TRS1', 'trs1'), ('TRS2', 'trs2'),
+                      ('TTT1', 'ttt1'), ('TTT2', 'ttt2'), ('TM1', 'tm1'), ('TM2', 'tm2')]:
+        value = param(p, key)
+        if value != DEFAULTS[kind][key]: words.append('%s=%.12g' % (name, value))
+    if any(param(p, key) > 0 for key in ('isw', 'cjsw', 'jtunsw')): words.append('PJ=1')
     return ' '.join(words)
 
 def jfet_card(p):
@@ -423,6 +433,13 @@ TEST_DIODE = dict(saturationCurrent=4e-9, emission=1.9, rs=0.6, cj0=4e-12, vj=0.
                   ikf=0.05, xti=3.2, eg=1.11)
 TEST_ZENER = dict(breakdown=6.2, saturationCurrent=2e-15, emission=1.05, rs=2, cj0=90e-12, vj=0.75, m=0.33, ibv=5e-3, nbv=1.8)
 TEST_LED = dict(color=0, rs=4, cj0=20e-12, vj=1.8, m=0.35, ikr=1e-3, bv=5, ibv=1e-5)
+# A test junction diode card with the rest of ngspice's level 1 (made up): a sidewall with its own emission coefficient
+# and capacitance, the recombination current, the tunnelling currents of the junction and its sidewall, a 12 V breakdown
+# falling with the temperature, and the temperature coefficients of RS, TT and M
+TEST_JUNCTION = dict(saturationCurrent=2e-14, emission=1.0, rs=1.5, cj0=3e-12, vj=0.7, m=0.4, tt=5e-9, bv=12, ibv=1e-5, ikf=0.02,
+                     isw=3e-15, ns=1.15, cjsw=1e-12, vjsw=0.8, mjsw=0.25, fcs=0.6, isr=5e-11, nr=2.1, jtun=1e-13,
+                     jtunsw=3e-14, ntun=28, xtitun=4, keg=0.9, tcv=0.012, trs1=4e-3, trs2=1e-5, ttt1=3e-3, ttt2=1e-5,
+                     tm1=1e-3, tm2=5e-6)
 
 # A test JFET card using every parameter JSpice implements (made up, not any maker's): B's doping tail, drain and source
 # resistances, gate capacitances and the temperature coefficients
@@ -660,6 +677,14 @@ CASES = [
         P('diode', 'D1', dict(anode='a', cathode='out'), **TEST_DIODE),
         P('capacitor', 'C1', dict(a='out', b='GND'), capacitance=10e-9),
         P('resistor', 'R1', dict(a='out', b='GND'), resistance=2000)]),
+    dict(id='junction-rectifier-hot', note='the test junction card at 70 °C rectifying 10 MHz through 1 kΩ: its stored charge '
+         '(TT at temperature) and its junction\'s and sidewall\'s capacitances', duration=7.5e-7, probes=['out', 'a'],
+         temperature=70, parts=[
+        P('acVoltage', 'V1', dict(plus='in', minus='GND'), amplitude=5, frequency=10e6),
+        P('resistor', 'RS', dict(a='in', b='a'), resistance=1000),
+        P('diode', 'D1', dict(anode='a', cathode='out'), **TEST_JUNCTION),
+        P('capacitor', 'C1', dict(a='out', b='GND'), capacitance=100e-12),
+        P('resistor', 'R1', dict(a='out', b='GND'), resistance=10_000)]),
     dict(id='card-zener', note='a test Zener card (RS, NBV, CJO) regulating 12 V with 6 V of ripple through 220 Ω', duration=0.04,
          probes=['out'], parts=[
         P('acVoltage', 'V1', dict(plus='in', minus='GND'), amplitude=6, offset=12, frequency=100),
@@ -800,10 +825,18 @@ AC_CASES = [
     dict(id='gp-pnp-substrate', note='the PNP stage with excess phase and its substrate junction at its base (a lateral '
          'transistor), out to 1 GHz', source='VIN', settle=0.3, probes=['col'], fstop=1e9,
          parts=with_transistor(case_parts('gp-pnp'), 'Q1', **GP_PNP_SUB)),
+    dict(id='junction-capacitances', note='the test junction card at 70 °C reverse biased by 3 V through 10 kΩ (the junction\'s '
+         'and the sidewall\'s depletion capacitances, M at temperature) and forward biased through 100 kΩ (past FC and FCS, '
+         'with TT at temperature), out to 1 GHz', source='VIN', settle=0.01, probes=['k', 'a2'], fstop=1e9, temperature=70, parts=[
+        P('acVoltage', 'VIN', dict(plus='in', minus='GND'), amplitude=0.1, offset=3, frequency=1000),
+        P('resistor', 'R1', dict(a='in', b='k'), resistance=10_000),
+        P('diode', 'D1', dict(anode='GND', cathode='k'), **TEST_JUNCTION),
+        P('resistor', 'R2', dict(a='in', b='a2'), resistance=100_000),
+        P('diode', 'D2', dict(anode='a2', cathode='GND'), **TEST_JUNCTION)]),
 ]
 
-def run_ngspice_ac(parts, source, probes, fstart, fstop, per_decade):
-    lines, models = spice_elements(parts, ac_source=source)
+def run_ngspice_ac(parts, source, probes, fstart, fstop, per_decade, temperature=27):
+    lines, models = spice_elements(parts, ac_source=source, temperature=temperature)
     data = tempfile.mktemp(suffix='.txt')
     deck = '\n'.join(lines + models + ['.ac dec %d %.6g %.6g' % (per_decade, fstart, fstop), '.control', 'run',
                                        'wrdata %s %s' % (data, ' '.join('v(%s)' % net(x) for x in probes)),
@@ -853,6 +886,12 @@ NOISE_CASES = [
         P('acVoltage', 'V1', dict(plus='in', minus='GND'), amplitude=1, offset=5, frequency=1000),
         P('resistor', 'R1', dict(a='in', b='a'), resistance=10_000),
         P('diode', 'D1', dict(anode='a', cathode='GND'), **dict(TEST_DIODE, kf=3e-14, af=1.3))]),
+    dict(id='junction-noise-hot', note='the test junction card at 70 °C carrying 0.4 µA through 1 MΩ, where its '
+         'recombination current is much of its current: shot noise and the series resistance\'s at temperature', source='V1',
+         settle=0.01, output='a', temperature=70, parts=[
+        P('acVoltage', 'V1', dict(plus='in', minus='GND'), amplitude=0.1, offset=1, frequency=1000),
+        P('resistor', 'R1', dict(a='in', b='a'), resistance=1_000_000),
+        P('diode', 'D1', dict(anode='a', cathode='GND'), **TEST_JUNCTION)]),
     dict(id='gp-common-emitter-flicker', note='the common-emitter amplifier with the Gummel-Poon card and flicker noise of '
          'its base current (KF, AF 1.2)', source='VIN', settle=0.3, output='col',
          parts=with_transistor(case_parts('common-emitter'), 'Q1', **dict(GP_NPN, kf=4e-14, af=1.2))),
@@ -912,7 +951,8 @@ def ac_main():
     out = []
     for case in AC_CASES:
         parts = example_parts(case['example']) if 'example' in case else case['parts']
-        frequencies, values = run_ngspice_ac(parts, case['source'], case['probes'], case.get('fstart', 1), case.get('fstop', 1e5), 5)
+        frequencies, values = run_ngspice_ac(parts, case['source'], case['probes'], case.get('fstart', 1), case.get('fstop', 1e5), 5,
+                                             case.get('temperature', 27))
         probes = []
         for name in case['probes']:
             part, terminal = next((p['name'], t) for p in parts for t, n in p['connections'].items() if n == name)
@@ -926,6 +966,7 @@ def ac_main():
             entry['example'] = case['example']
         else:
             entry['parts'] = parts
+        if 'temperature' in case: entry['temperature'] = case['temperature']
         out.append(entry)
         summary = ', '.join('%s %.1f..%.1f dB' % (p['net'], min(p['gain_db']), max(p['gain_db'])) for p in probes)
         print('%-16s %s' % (case['id'], summary))
@@ -983,6 +1024,20 @@ DEVICE_SWEEPS = [
          swept='vd', fixed=0, start=-7.5, stop=0.9, step=0.1),
     dict(id='led-forward', note='a red LED with a series resistance: forward current (and its 5 V breakdown, reverse knee)',
          kind='led', params=TEST_LED, swept='vd', fixed=0, start=-6, stop=2.4, step=0.1),
+    dict(id='junction-forward', note='test junction card: forward current, the recombination current (ISR, NR) below the '
+         'junction\'s, the sidewall\'s with its own NS, the knee on their sum', kind='diode', params=TEST_JUNCTION, swept='vd',
+         fixed=0, start=0, stop=1.2, step=0.025),
+    dict(id='junction-reverse', note='test junction card: reverse current, the tunnelling currents (JTUN, JTUNSW, NTUN) rising '
+         'into the 12 V breakdown', kind='diode', params=TEST_JUNCTION, swept='vd', fixed=0, start=-14, stop=0, step=0.2),
+    dict(id='hot-junction-forward', note='test junction card at 100 °C: ISR, JSW with NS and RS (TRS1, TRS2) at temperature',
+         kind='diode', params=TEST_JUNCTION, swept='vd', fixed=0, start=0, stop=1.1, step=0.025, temperature=100),
+    dict(id='hot-junction-reverse', note='test junction card at 100 °C: the tunnelling (XTITUN, KEG) and the breakdown (TCV) '
+         'at temperature', kind='diode', params=TEST_JUNCTION, swept='vd', fixed=0, start=-14, stop=0, step=0.2, temperature=100),
+    dict(id='cold-junction-reverse', note='test junction card at -20 °C: the breakdown up by TCV', kind='diode',
+         params=TEST_JUNCTION, swept='vd', fixed=0, start=-14, stop=0, step=0.2, temperature=-20),
+    dict(id='diode-merged-sidewall', note='test diode card with a sidewall current but no NS: its saturation current added to '
+         'IS, forward and into breakdown', kind='diode', params=dict(TEST_DIODE, isw=1e-9), swept='vd', fixed=0, start=-82,
+         stop=1.5, step=0.5),
     dict(id='default-npn-vce', note='an NPN at JSpice\'s defaults (Ebers-Moll, BR 1): currents against VCE at VBE 0.65 V',
          kind='npn', params={}, swept='vce', fixed=0.65, start=0, stop=10, step=0.25),
     dict(id='jfet-vgs', note='test JFET card: currents against VGS at VDS 5 V, from cut-off to the gate conducting (B, RS, IS)',
@@ -1436,6 +1491,18 @@ DC_CASES = [
         P('pnp', 'Q2', dict(base='ref', collector='out', emitter='vcc'), **GP_PNP),
         P('resistor', 'R1', dict(a='ref', b='GND'), resistance=8200),
         P('resistor', 'R2', dict(a='out', b='GND'), resistance=2200)]),
+    dict(id='zener-temperature-coefficients', note='the test Zener card with TCV, TRS1, TRS2 and a recombination current, '
+         'regulating 15 V through 220 Ω from -40 to 125 °C', axes=[axis(None, -40, 125, 15)], probes=['out'], currents=['V1'],
+         parts=[
+        P('dcVoltage', 'V1', dict(plus='in', minus='GND'), voltage=15),
+        P('resistor', 'R1', dict(a='in', b='out'), resistance=220),
+        P('zener', 'D1', dict(anode='GND', cathode='out'), **dict(TEST_ZENER, tcv=2.5e-3, trs1=6e-3, trs2=2e-5, isr=1e-12)),
+        P('resistor', 'R2', dict(a='out', b='GND'), resistance=1000)]),
+    dict(id='junction-sweep', note='the test junction card through 1 kΩ, swept from -16 V (its breakdown, the tunnelling) to '
+         '+5 V at 0 and 90 °C', axes=[axis('V1', -16, 5, 0.25), axis(None, 0, 90, 90)], probes=['a'], currents=['V1'], parts=[
+        P('dcVoltage', 'V1', dict(plus='in', minus='GND'), voltage=0),
+        P('resistor', 'R1', dict(a='in', b='a'), resistance=1000),
+        P('diode', 'D1', dict(anode='a', cathode='GND'), **TEST_JUNCTION)]),
     dict(id='diode-temperature-family', note='the test diode card\'s forward curve at -25, 25, 75 and 125 °C (the temperature '
          'as the second axis)', axes=[axis('V1', 0, 1.2, 0.05), axis(None, -25, 125, 50)], probes=['a'], currents=['V1'], parts=[
         P('dcVoltage', 'V1', dict(plus='in', minus='GND'), voltage=0),

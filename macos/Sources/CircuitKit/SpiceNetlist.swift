@@ -521,7 +521,7 @@ public enum SpiceNetlist {
     /// A number written to be read back exactly
     static func format17(_ v: Double) -> String { String(format: "%.17g", v) }
 
-    static let diodeArea: (times: Set<String>, over: Set<String>) = (["IS", "ISR", "IKF", "IKR", "CJO"], ["RS"])
+    static let diodeArea: (times: Set<String>, over: Set<String>) = (["IS", "ISR", "IKF", "IKR", "CJO", "JTUN"], ["RS"])
     static let bipolarArea: (times: Set<String>, over: Set<String>) = (
         ["IS", "ISE", "ISC", "ISS", "IKF", "IKR", "IRB", "ITF", "CJE", "CJC", "CJS"], ["RB", "RBM", "RC", "RE"])
     static let jfetArea: (times: Set<String>, over: Set<String>) = (["BETA", "IS", "CGS", "CGD"], ["RD", "RS"])
@@ -643,8 +643,15 @@ public enum SpiceNetlist {
             case "d":
                 guard let anode = node(1), let cathode = node(2) else { continue }
                 let model = words.count > 3 ? models[words[3].lowercased()] : nil
-                let card = Self.scaled(model?.params ?? [:], area: area(after: 4), times: Self.diodeArea.times,
+                var card = Self.scaled(model?.params ?? [:], area: area(after: 4), times: Self.diodeArea.times,
                                        over: Self.diodeArea.over, aliases: SpiceDiode.aliases)
+                // the sidewall's parameters are per unit of perimeter: for the line's PJ (else its model's, else none, as
+                // in ngspice) times M
+                let perimeter = (keyword("pj") ?? card["PJ"] ?? 0) * (keyword("m") ?? 1)
+                card["PJ"] = nil
+                for (name, value) in card where SpiceDiode.perimeter.contains(SpiceDiode.aliases[name] ?? name) {
+                    card[name] = value * perimeter
+                }
                 // the whole card; drawn as a Zener when it breaks down below 40 V (a rectifier's BV is its rating)
                 let kind: ElementKind = (card["BV"].map { abs($0) < 40 } ?? false) ? .zener : .diode
                 let (params, ignored) = SpiceDiode.parameters(fromCard: card, kind: kind)
