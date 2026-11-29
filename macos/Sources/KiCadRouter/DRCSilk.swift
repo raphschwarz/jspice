@@ -28,6 +28,9 @@ extension BoardDRC {
         var maskShapes: [Shape] = []
         /// A zone's fill on each of its layers, cut into triangles
         var fills: [String: [Shape]] = [:]
+        /// A plated pad's shape on a technical layer where it is not flashed: its hole (PAD::GetEffectiveShape, FlashLayer
+        /// taking F.SilkS, F.Adhes and F.Paste as F.Cu, their back ones as B.Cu)
+        var unflashedShapes: [String: [Shape]] = [:]
         var hole: Shape?
         /// IsTented, on the front and on the back (only a via's may be)
         var tented: (front: Bool, back: Bool) = (false, false)
@@ -62,6 +65,7 @@ extension BoardDRC {
         /// GetEffectiveShape on `layer`
         func shapes(on layer: String) -> [Shape] {
             if kind == .zone { return fills[layer] ?? [] }
+            if let s = unflashedShapes[layer] { return s }
             return layer.hasSuffix(".Mask") ? maskShapes : shapes
         }
 
@@ -153,6 +157,12 @@ extension BoardDRC {
                 item.shapes = cu.outline
                 item.maskShapes = cu.outline
                 item.hole = cu.hole
+                if cu.pad?.pad.attribute == .pth, let h = cu.hole {
+                    for (copper, tech) in [("F.Cu", ["F.SilkS", "F.Adhes", "F.Paste"]), ("B.Cu", ["B.SilkS", "B.Adhes", "B.Paste"])]
+                    where !(world.layerIndex[copper].map { cu.flashed.contains($0) } ?? true) {
+                        for l in tech where item.layers.contains(l) { item.unflashedShapes[l] = [h] }
+                    }
+                }
                 item.bbox = cu.bbox
                 item.center = cu.pad?.pad.pos ?? .zero
                 item.castellated = cu.castellated
