@@ -384,7 +384,9 @@ extension PartDefinition {
         let widest = (left.map(\.name.count).max() ?? 0) + (right.map(\.name.count).max() ?? 0)
         let halfWidth = max(2, (columns + 2) / 2 + 1, Int((Double(widest) * 1.1 / 2 / 2.54).rounded(.up)) + 1)
         let firstRow = -(rows / 2)                       // the first pin's row, in steps (y downwards)
-        let (topEdge, bottomEdge) = ((firstRow - 1) * step, (firstRow + rows) * step)
+        // and tall enough for the names of the pins on its top and bottom, which run up and down inside it
+        func band(_ pins: [BoxPin]) -> Int { pins.isEmpty ? 0 : Int((Double(pins.map(\.name.count).max() ?? 0) * 1.1 / 2.54).rounded(.up)) }
+        let (topEdge, bottomEdge) = ((firstRow - 1 - band(top)) * step, (firstRow + rows + band(bottom)) * step)
         var symbol = KiCadSymbol(name: name)
         symbol.pinNameOffset = 10160
         symbol[field: "Reference"] = reference.isEmpty ? "U" : reference

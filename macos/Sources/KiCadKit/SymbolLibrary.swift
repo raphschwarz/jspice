@@ -6,7 +6,7 @@ import Foundation
 /// libraries hold some twenty thousand symbols in a couple of hundred megabytes, so a library is not read into
 /// symbols until one of its symbols is asked for: what a search needs of each symbol (its name, what it is derived
 /// from, its reference, value, footprint, datasheet, description, keywords and footprint filters, and where it is in
-/// its file) is found by one pass over the file's bytes, and kept from one run to the next beside KiCad's settings.
+/// its file) is found by one pass over the file's bytes, and kept from one run to the next in `cacheFolder`.
 public final class KiCadSymbolLibrary: @unchecked Sendable {
     public struct Library: Sendable, Hashable {
         public var name: String

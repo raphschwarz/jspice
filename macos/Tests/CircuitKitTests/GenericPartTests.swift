@@ -145,6 +145,7 @@ final class GenericPartTests: XCTestCase {
         let simulator = Simulator(circuit: circuit, timeStep: 1e-4)
         for _ in 0..<20 { simulator.step() }
         XCTAssertFalse(simulator.isFailed)
+        XCTAssertEqual(simulator.problems, [], "pins left open are no fault")
         // nothing flows into the pin: no drop across the resistor
         XCTAssertEqual(simulator.voltage(at: sda), 5, accuracy: 1e-6)
         XCTAssertEqual(simulator.voltage(at: GridPoint(0, 0)), 5, accuracy: 1e-9)
