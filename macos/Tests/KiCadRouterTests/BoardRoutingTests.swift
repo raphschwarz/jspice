@@ -59,6 +59,8 @@ final class BoardRoutingTests: XCTestCase {
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("jspice-routing-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
+        let controlBoard = files.first { !FileManager.default.fileExists(atPath: $0.deletingPathExtension().appendingPathExtension("kicad_dru").path) }
+            ?? files.first
         var routes = 0, finished = 0, placed = 0, touching = 0, arcs = 0, acrossZones = 0, ruleBoards = 0
         var bad: [String] = []
         for file in files {
@@ -98,10 +100,11 @@ final class BoardRoutingTests: XCTestCase {
                 added.formUnion(router.lastAdded)
                 placed += router.lastAdded.count
             }
-            // (a control, on the first board: a track straight from a pad to one of another net, which the check
-            // must find)
+            // (a control, on the first board without rules of its own (or the first, if all have them): a track
+            // straight from a pad to one of another net, which the check must find; a board's own rules can set the
+            // clearance it breaks to be ignored, as custom-111-0's r3 did in kicad run 111)
             var control: String?
-            if file == files.first, let (a, b) = Self.otherNets(router.world) {
+            if file == controlBoard, let (a, b) = Self.otherNets(router.world) {
                 let uuid = KiCadBoard.newUUID()
                 board.root.items.append(SExpr("segment", SExpr("start", Double(a.x) / 1e6, Double(a.y) / 1e6),
                                               SExpr("end", Double(b.x) / 1e6, Double(b.y) / 1e6), SExpr("width", 0.25),
