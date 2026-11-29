@@ -480,7 +480,7 @@ public final class BoardLink {
 
     /// What made a board's fabrication files
     public enum FabricationEngine: String, Sendable {
-        /// KiCad's command line (kicad-cli), with a STEP model, a picture of the board and the drill map
+        /// KiCad's command line (kicad-cli), with a STEP model and a picture of the board
         case kicad = "KiCad"
         /// KiCadRouter's BoardFabrication, the port of KiCad's own writers, without KiCad
         case port = "JSpice"
@@ -500,8 +500,8 @@ public final class BoardLink {
     }
 
     /// The files a board house needs, in `folder`: made by KiCad's command line where KiCad is installed, else by
-    /// JSpice's own writers (KiCad's, brought over: the same Gerbers, drill files and position file, without the STEP
-    /// model, the picture and the drill map, which need KiCad), or by the one `engine` asks for
+    /// JSpice's own writers (KiCad's, brought over: the same Gerbers, drill files and maps, drawings and position file,
+    /// without the STEP model and the picture, which need KiCad), or by the one `engine` asks for
     public func fabricateReporting(into folder: URL, maker: KiCadFabrication.Maker,
                                    engine: FabricationEngine? = nil) throws -> Fabricated {
         if engine == .port || (engine == nil && problem != nil) {

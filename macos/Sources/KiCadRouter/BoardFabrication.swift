@@ -80,11 +80,56 @@ public struct BoardFabrication {
         return out
     }
 
+    /// The board's drawings for fabrication and assembly, each as `kicad-cli` makes it (the PDFs' streams compressed
+    /// unless `compressed` is false, as KiCad writes them with DebugPDFWriter): the fabrication drawing
+    /// (NAME-fabrication.pdf: a page each for User.Drawings, F.Fab and B.Fab, the edge and User.Comments on each, the
+    /// title block, the holes marked; `pdf --mode-multipage --layers Dwgs.User,F.Fab,B.Fab --common-layers
+    /// Edge.Cuts,Cmts.User --include-border-title --no-property-popups`) and the assembly drawings of the front and of
+    /// the back, seen from below (NAME-assembly-front.pdf and .svg, NAME-assembly-back.pdf and .svg: the Fab layer's
+    /// outlines and values, the silkscreen's references, the edge and the title block; `pdf --mode-single --layers
+    /// F.Fab,F.SilkS,Edge.Cuts --include-border-title --no-property-popups`, `svg --mode-single --layers
+    /// F.Fab,F.SilkS,Edge.Cuts`, the back's of B.Fab, B.SilkS and Edge.Cuts with --mirror). The drill map is the drill
+    /// files' (drillMaps).
+    public func drawings(_ board: PlotBoard, compressed: Bool = true) -> [(name: String, data: Data)] {
+        var out: [(name: String, data: Data)] = []
+        var options = BoardPlotOptions()
+        options.plotFrameRef = true
+        options.drillMarks = .full
+        let name = board.baseName
+        if let pdf = BoardPlot.pdf(board, layers: Self.fabricationDrawingLayers, common: Self.fabricationDrawingCommonLayers,
+                                   multipage: true, options: options, fileName: "\(name)-fabrication.pdf", date: date,
+                                   timeZone: timeZone, compressed: compressed) {
+            out.append(("\(name)-fabrication.pdf", Data(pdf)))
+        }
+        for (side, layers, mirror) in [("front", Self.assemblyLayers(back: false), false), ("back", Self.assemblyLayers(back: true), true)] {
+            var o = options
+            o.mirror = mirror
+            let file = "\(name)-assembly-\(side)"
+            if let pdf = BoardPlot.pdf(board, layers: layers, options: o, fileName: file + ".pdf", date: date, timeZone: timeZone,
+                                       compressed: compressed) {
+                out.append((file + ".pdf", Data(pdf)))
+            }
+            if let svg = BoardPlot.svg(board, layers: layers, options: o, fileName: file + ".svg", date: date, timeZone: timeZone) {
+                out.append((file + ".svg", Data(svg.utf8)))
+            }
+        }
+        return out
+    }
+
+    /// The fabrication drawing's pages (User.Drawings, F.Fab, B.Fab) and what each has over it (Edge.Cuts,
+    /// User.Comments), by KiCad's ids
+    static let fabricationDrawingLayers = [17, 35, 33]
+    static let fabricationDrawingCommonLayers = [25, 19]
+
+    /// An assembly drawing's layers: the Fab layer, the silkscreen and the edge of a side
+    static func assemblyLayers(back: Bool) -> [Int] { back ? [33, 7, 25] : [35, 5, 25] }
+
     /// The whole set for a board house, in `folder`, as KiCadFabrication.package makes it with kicad-cli, made here:
     /// the Gerbers and drill files (in a folder of their own, zipped together for upload; with the extensions and the
     /// drill files `maker` asks for), the position file and the bill of materials for assembly (as `maker` names
-    /// their columns), and the port's design rules check of the board, its zones filled. A STEP model, a picture of
-    /// the board and the drill map need KiCad: they are not made. `unsupported` names what the board has that the
+    /// their columns), the drawings for fabrication and assembly (`drawings`, in a folder of their own; the drill maps
+    /// with the drill files) and the port's design rules check of the board, its zones filled. A STEP model and a
+    /// picture of the board need KiCad: they are not made. `unsupported` names what the board has that the
     /// writers do not make as KiCad does (the files may differ from KiCad's there).
     public func package(_ boardFile: URL, into folder: URL, maker: KiCadFabrication.Maker = .generic,
                         bom: [KiCadFabrication.BOMLine] = []) throws -> (package: KiCadFabrication.Package, unsupported: [String]) {
@@ -106,8 +151,23 @@ public struct BoardFabrication {
             }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         }
         let gerbers = try write(self.gerbers(board, layers: Self.fabricationLayers(board), options: options))
-        let drill = try write(self.drill(board, separate: maker != .jlcpcb))
+        // (the drill files with their maps, as the drill files' PDFs)
+        var drillFiles = self.drill(board, separate: maker != .jlcpcb).map { (name: $0.name, data: Data($0.text.utf8)) }
+        drillFiles += drillMaps(board, separate: maker != .jlcpcb, format: .pdf)
+        let drill = try drillFiles.map { file -> URL in
+            let url = gerberFolder.appendingPathComponent(file.name)
+            try file.data.write(to: url)
+            return url
+        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         var package = KiCadFabrication.Package(folder: folder, gerbers: gerbers, drill: drill)
+        let drawingFolder = folder.appendingPathComponent("drawings")
+        try? fm.removeItem(at: drawingFolder)
+        try fm.createDirectory(at: drawingFolder, withIntermediateDirectories: true)
+        package.drawings = try drawings(board).map { file -> URL in
+            let url = drawingFolder.appendingPathComponent(file.name)
+            try file.data.write(to: url)
+            return url
+        }
         package.drc = BoardDRC(board: board.board, project: board.project, designRules: board.designRules).report()
         let zip = folder.appendingPathComponent("\(name)-gerbers.zip")
         try? fm.removeItem(at: zip)

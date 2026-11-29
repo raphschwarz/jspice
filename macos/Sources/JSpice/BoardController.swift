@@ -534,6 +534,7 @@ final class BoardController: ObservableObject {
         alert.messageText = "The fabrication files are made"
         var lines = ["\(package.gerbers.count) Gerber files and \(package.drill.count) drill files" + (package.zip != nil ? ", zipped for upload" : "") + "."]
         if package.positions != nil { lines.append("Pick-and-place positions" + (package.bom != nil ? " and the bill of materials" : "") + " for assembly.") }
+        if !package.drawings.isEmpty { lines.append("Drawings for fabrication and assembly (PDF and SVG), with the drill map among the drill files.") }
         if package.step != nil { lines.append("A STEP model of the board for enclosure design.") }
         if let report = package.drc, !report.isClean {
             lines.append("The design rules check found \(report.violations.count) problems and \(report.unconnected.count) unrouted connections: see the PCB view.")

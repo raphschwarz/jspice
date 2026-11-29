@@ -50,7 +50,7 @@ extension CircuitSession {
                                   "path": string("The PNG file to write (optional)")]),
              run: { session, arguments in try session.pcbRender(arguments) }),
         Tool(name: "pcb_fabricate",
-             description: "The files a board house needs to make the board, in a folder: Gerbers for every layer and the drill files (zipped for upload), pick-and-place positions and the bill of materials for assembly, a STEP model, a picture, and the design rules check. maker sets the names and formats: \"jlcpcb\" (Protel extensions, one drill file, JLCPCB's BOM and CPL columns), \"pcbway\", \"oshpark\", or \"generic\" (KiCad's own names). KiCad's command line makes them where KiCad is installed; without it, or with engine \"jspice\", JSpice's own writers do (KiCad's, brought over: the same Gerbers, drill files and position file; the STEP model and the picture need KiCad).",
+             description: "The files a board house needs to make the board, in a folder: Gerbers for every layer and the drill files with their drill maps (zipped for upload), the fabrication drawing and the assembly drawings of both sides (PDF and SVG), pick-and-place positions and the bill of materials for assembly, a STEP model, a picture, and the design rules check. maker sets the names and formats: \"jlcpcb\" (Protel extensions, one drill file, JLCPCB's BOM and CPL columns), \"pcbway\", \"oshpark\", or \"generic\" (KiCad's own names). KiCad's command line makes them where KiCad is installed; without it, or with engine \"jspice\", JSpice's own writers do (KiCad's, brought over: the same Gerbers, drill files, drill maps, drawings and position file; the STEP model and the picture need KiCad).",
              inputSchema: schema(["maker": string("\"jlcpcb\", \"pcbway\", \"oshpark\" or \"generic\" (the default)"),
                                   "folder": string("Where to put the files (by default a folder beside the board)"),
                                   "engine": string("\"kicad\" or \"jspice\" (by default KiCad where it is installed)")]),
@@ -358,6 +358,7 @@ extension CircuitSession {
             if let file = package.bom { result["bom"] = file.path }
             if let file = package.step { result["step"] = file.path }
             if let file = package.render { result["picture"] = file.path }
+            if !package.drawings.isEmpty { result["drawings"] = package.drawings.map(\.path) }
             if let drc = package.drc {
                 result["drc"] = ["clean": drc.isClean, "errors": drc.errors.count, "unrouted": drc.unconnected.count] as [String: Any]
             }

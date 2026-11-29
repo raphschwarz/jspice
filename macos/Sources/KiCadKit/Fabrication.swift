@@ -131,11 +131,14 @@ public struct KiCadFabrication: Sendable {
         public var step: URL?
         public var render: URL?
         public var drc: DRCReport?
+        /// The drawings for fabrication and assembly (PDF and SVG), in a folder of their own
+        public var drawings: [URL]
 
         public init(folder: URL, zip: URL? = nil, gerbers: [URL] = [], drill: [URL] = [], positions: URL? = nil, bom: URL? = nil,
-                    step: URL? = nil, render: URL? = nil, drc: DRCReport? = nil) {
+                    step: URL? = nil, render: URL? = nil, drc: DRCReport? = nil, drawings: [URL] = []) {
             (self.folder, self.zip, self.gerbers, self.drill) = (folder, zip, gerbers, drill)
             (self.positions, self.bom, self.step, self.render, self.drc) = (positions, bom, step, render, drc)
+            self.drawings = drawings
         }
     }
 
@@ -196,8 +199,35 @@ public struct KiCadFabrication: Sendable {
                  "--exclude-drawing-sheet", "--fit-page-to-board", board.path])
     }
 
-    /// The whole set for a board house, in `folder`: the DRC's findings, Gerbers and drill files (zipped together for
-    /// upload), the position file and the bill of materials for assembly (as `maker` names their columns), a STEP
+    /// The drawings for fabrication and assembly, into `folder`: the fabrication drawing (NAME-fabrication.pdf, a page
+    /// each for User.Drawings, F.Fab and B.Fab, the edge and User.Comments on each, with the title block) and the
+    /// assembly drawings of the front and of the back, mirrored (NAME-assembly-front.pdf and .svg, NAME-assembly-back.pdf
+    /// and .svg: the Fab layer, the silkscreen and the edge, with the title block). JSpice's own writers make the same
+    /// files (BoardFabrication.drawings).
+    @discardableResult
+    public func drawings(_ board: URL, into folder: URL) throws -> [URL] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = board.deletingPathExtension().lastPathComponent
+        var made: [URL] = []
+        let check = installation.major >= 10 ? ["--check-zones"] : []
+        let fabrication = folder.appendingPathComponent("\(name)-fabrication.pdf")
+        try run(["pcb", "export", "pdf", "-o", fabrication.path, "--layers", "Dwgs.User,F.Fab,B.Fab", "--common-layers", "Edge.Cuts,Cmts.User",
+                 "--mode-multipage", "--include-border-title", "--no-property-popups"] + check + [board.path])
+        made.append(fabrication)
+        for (side, layers, mirror) in [("front", "F.Fab,F.SilkS,Edge.Cuts", false), ("back", "B.Fab,B.SilkS,Edge.Cuts", true)] {
+            let pdf = folder.appendingPathComponent("\(name)-assembly-\(side).pdf")
+            try run(["pcb", "export", "pdf", "-o", pdf.path, "--layers", layers, "--mode-single", "--include-border-title",
+                     "--no-property-popups"] + (mirror ? ["--mirror"] : []) + check + [board.path])
+            let svg = folder.appendingPathComponent("\(name)-assembly-\(side).svg")
+            try run(["pcb", "export", "svg", "-o", svg.path, "--layers", layers, "--mode-single"] + (mirror ? ["--mirror"] : [])
+                    + check + [board.path])
+            made += [pdf, svg]
+        }
+        return made
+    }
+
+    /// The whole set for a board house, in `folder`: the DRC's findings, Gerbers and drill files with their maps
+    /// (zipped together for upload), the drawings for fabrication and assembly (KiCad 10), the position file and the bill of materials for assembly (as `maker` names their columns), a STEP
     /// model and a 3D picture
     public func package(_ boardFile: URL, into folder: URL, maker: Maker = .generic, bom: [BOMLine] = [],
                         step includeStep: Bool = true, render includeRender: Bool = true) throws -> Package {
@@ -214,6 +244,11 @@ public struct KiCadFabrication: Sendable {
         let zip = folder.appendingPathComponent("\(name)-gerbers.zip")
         try? fm.removeItem(at: zip)
         if (try? KiCadFabrication.zip(gerberFolder, to: zip)) != nil { package.zip = zip }
+        if installation.major >= 10 {
+            let drawingFolder = folder.appendingPathComponent("drawings")
+            try? fm.removeItem(at: drawingFolder)
+            package.drawings = (try? drawings(boardFile, into: drawingFolder)) ?? []
+        }
 
         let pos = folder.appendingPathComponent("\(name)-positions.csv")
         try positions(boardFile, to: pos)
