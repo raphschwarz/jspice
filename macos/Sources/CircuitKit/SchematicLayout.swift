@@ -28,6 +28,7 @@ public enum SchematicLayout {
         result.scopes = circuit.scopes.filter { scope in result.elements.contains { $0.id == scope.elementID } }
         result.settings = circuit.settings
         result.sequence = circuit.sequence
+        result.dcSweep = circuit.dcSweep?.kept(in: result)
         return result
     }
 

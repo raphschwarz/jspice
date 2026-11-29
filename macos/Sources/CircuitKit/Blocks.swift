@@ -232,6 +232,7 @@ extension Circuit {
         inner.scopes = []
         inner.sequence = nil
         inner.midiMappings = []
+        inner.dcSweep = nil
         return BlockDefinition(name: name, circuit: inner)
     }
 }

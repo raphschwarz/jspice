@@ -12,6 +12,8 @@ python3 crosscheck.py --ac       # small-signal: ngspice's operating point and .
 python3 crosscheck.py --devices  # devices at DC: ngspice's .dc sweeps of transistors' currents, spice-device-reference.json
 python3 crosscheck.py --netlists # SPICE decks as written (controlled sources, subcircuits), which JSpice imports and runs,
                                  # spice-netlist-reference.json
+python3 crosscheck.py --dc       # DC sweeps: ngspice's .dc of whole circuits (a source, a resistor or the temperature
+                                 # stepped, one or two nested), spice-dc-reference.json
 
 Bipolar transistors are written as their whole Gummel-Poon card, the model JSpice implements as ngspice does, so a
 manufacturer's card can be checked here as it is.
@@ -25,6 +27,7 @@ FIXTURE = os.path.join(ROOT, 'Tests/CircuitKitTests/Fixtures/spice-reference.jso
 AC_FIXTURE = os.path.join(ROOT, 'Tests/CircuitKitTests/Fixtures/spice-ac-reference.json')
 DEVICE_FIXTURE = os.path.join(ROOT, 'Tests/CircuitKitTests/Fixtures/spice-device-reference.json')
 NETLIST_FIXTURE = os.path.join(ROOT, 'Tests/CircuitKitTests/Fixtures/spice-netlist-reference.json')
+DC_FIXTURE = os.path.join(ROOT, 'Tests/CircuitKitTests/Fixtures/spice-dc-reference.json')
 KQ = 1.38064852e-23 / 1.6021766208e-19  # ngspice's k/q (const.h)
 NOMINAL_KELVIN = 300.15  # Simulator.nominalKelvin
 VT = KQ * NOMINAL_KELVIN  # Simulator.thermalVoltage: kT/q at 27 °C
@@ -1081,6 +1084,176 @@ def netlists_main():
         ['ngspice', '-v'], capture_output=True, text=True).stdout.split('\n')[1].strip(' *'), cases=out),
         open(NETLIST_FIXTURE, 'w'), indent=1)
 
+# MARK: - DC sweeps
+
+# Whole circuits swept at DC: ngspice's .dc with one or two axes (a source's value, a resistor's resistance or the
+# temperature), and JSpice's DC sweep of the same parts. Each axis is the JSpice part it steps (None: the temperature)
+# from start to stop by step; probes are nets (their voltages) and `currents` voltage sources (the current each delivers
+# from its plus terminal). Every node is shunted by 1 TΩ to ground in ngspice as in JSpice. Capacitors are open and
+# inductors shorted in both; a sine source rests at its offset and a square wave at its low level.
+DC_OPTIONS = '.options reltol=1e-9 abstol=1e-18 vntol=1e-12 gmin=1e-12 rshunt=1e12 itl1=500 itl2=500'
+
+def axis(part, start, stop, step):
+    return dict(part=part, start=start, stop=stop, step=step)
+
+DC_CASES = [
+    dict(id='divider-resistor', note='a divider whose lower resistor is stepped: a resistor as the swept quantity',
+         axes=[axis('R2', 100, 10_000, 100)], probes=['out'], currents=['V1'], parts=[
+        P('dcVoltage', 'V1', dict(plus='in', minus='GND'), voltage=5),
+        P('resistor', 'R1', dict(a='in', b='out'), resistance=4700),
+        P('resistor', 'R2', dict(a='out', b='GND'), resistance=1000)]),
+    dict(id='diode-clamp', note='the test diode card behind 1 kΩ, its source swept from reverse to forward, with a capacitor '
+         'across it (open at DC) and an inductor in series (a short)', axes=[axis('V1', -5, 5, 0.1)], probes=['a', 'k'],
+         currents=['V1'], parts=[
+        P('dcVoltage', 'V1', dict(plus='in', minus='GND'), voltage=0),
+        P('resistor', 'R1', dict(a='in', b='l'), resistance=1000),
+        P('inductor', 'L1', dict(a='l', b='a'), inductance=1e-3),
+        P('diode', 'D1', dict(anode='a', cathode='k'), **TEST_DIODE),
+        P('resistor', 'R2', dict(a='k', b='GND'), resistance=47),
+        P('capacitor', 'C1', dict(a='a', b='GND'), capacitance=1e-6)]),
+    dict(id='zener-regulator', note='the test Zener card regulating a supply swept from 0 to 15 V',
+         axes=[axis('V1', 0, 15, 0.25)], probes=['out'], currents=['V1'], parts=[
+        P('dcVoltage', 'V1', dict(plus='in', minus='GND'), voltage=0),
+        P('resistor', 'R1', dict(a='in', b='out'), resistance=220),
+        P('zener', 'D1', dict(anode='GND', cathode='out'), **TEST_ZENER),
+        P('resistor', 'R2', dict(a='out', b='GND'), resistance=1000)]),
+    dict(id='common-emitter-transfer', note='the common-emitter amplifier with the test Gummel-Poon card, its base source '
+         'swept from cut-off through the active region into saturation; its coupling and bypass capacitors open',
+         axes=[axis('VB', 0, 3, 0.05)], probes=['col', 'emi', 'base'], currents=['VCC', 'VB'], parts=[
+        P('dcVoltage', 'VCC', dict(plus='vcc', minus='GND'), voltage=12),
+        P('dcVoltage', 'VB', dict(plus='vb', minus='GND'), voltage=0),
+        P('resistor', 'RB', dict(a='vb', b='base'), resistance=10_000),
+        P('resistor', 'RC', dict(a='vcc', b='col'), resistance=4700),
+        P('resistor', 'RE', dict(a='emi', b='GND'), resistance=1000),
+        P('capacitor', 'CE', dict(a='emi', b='GND'), capacitance=10e-6),
+        P('npn', 'Q1', dict(base='base', collector='col', emitter='emi'), **GP_NPN),
+        P('capacitor', 'COUT', dict(a='col', b='out'), capacitance=1e-6),
+        P('resistor', 'RL', dict(a='out', b='GND'), resistance=10_000)]),
+    dict(id='npn-output-family', note='the test NPN card\'s output characteristics: VCE swept at each of five base currents '
+         '(a current source as the second axis)', axes=[axis('VCE', 0, 10, 0.25), axis('IB', 10e-6, 50e-6, 10e-6)],
+         probes=['b'], currents=['VCE'], parts=[
+        P('dcVoltage', 'VCE', dict(plus='c', minus='GND'), voltage=0),
+        P('currentSource', 'IB', dict(plus='b', minus='GND'), current=10e-6),
+        P('npn', 'Q1', dict(base='b', collector='c', emitter='GND'), **GP_NPN)]),
+    dict(id='pnp-mirror-temperature', note='a PNP current mirror (test card) into 2.2 kΩ, the temperature stepped from -40 to '
+         '125 °C', axes=[axis(None, -40, 125, 15)], probes=['ref', 'out'], currents=['VCC'], parts=[
+        P('dcVoltage', 'VCC', dict(plus='vcc', minus='GND'), voltage=9),
+        P('pnp', 'Q1', dict(base='ref', collector='ref', emitter='vcc'), **GP_PNP),
+        P('pnp', 'Q2', dict(base='ref', collector='out', emitter='vcc'), **GP_PNP),
+        P('resistor', 'R1', dict(a='ref', b='GND'), resistance=8200),
+        P('resistor', 'R2', dict(a='out', b='GND'), resistance=2200)]),
+    dict(id='diode-temperature-family', note='the test diode card\'s forward curve at -25, 25, 75 and 125 °C (the temperature '
+         'as the second axis)', axes=[axis('V1', 0, 1.2, 0.05), axis(None, -25, 125, 50)], probes=['a'], currents=['V1'], parts=[
+        P('dcVoltage', 'V1', dict(plus='in', minus='GND'), voltage=0),
+        P('resistor', 'R1', dict(a='in', b='a'), resistance=100),
+        P('diode', 'D1', dict(anode='a', cathode='GND'), **TEST_DIODE)]),
+    dict(id='nmos-output-family', note='the test NMOS card\'s output characteristics: VDS from the body diode to saturation at '
+         'each of four gate voltages', axes=[axis('VDS', -1, 10, 0.25), axis('VGS', 2.5, 4, 0.5)], probes=[],
+         currents=['VDS', 'VGS'], parts=[
+        P('dcVoltage', 'VDS', dict(plus='d', minus='GND'), voltage=0),
+        P('dcVoltage', 'VGS', dict(plus='g', minus='GND'), voltage=2.5),
+        P('nmos', 'M1', dict(gate='g', drain='d', source='GND'), **TEST_NMOS)]),
+    dict(id='cmos-inverter-transfer', note='a CMOS inverter of the test cards: its transfer curve and supply current',
+         axes=[axis('VIN', 0, 5, 0.05)], probes=['out'], currents=['VDD'], parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=5),
+        P('dcVoltage', 'VIN', dict(plus='in', minus='GND'), voltage=0),
+        P('pmos', 'M1', dict(gate='in', drain='out', source='vdd'), **TEST_PMOS),
+        P('nmos', 'M2', dict(gate='in', drain='out', source='GND'), **TEST_NMOS),
+        P('resistor', 'RL', dict(a='out', b='GND'), resistance=1e6),
+        P('capacitor', 'CL', dict(a='out', b='GND'), capacitance=10e-9)]),
+    dict(id='jfet-transfer', note='the test JFET card as a common-source stage with a source resistor: its gate swept from '
+         'cut-off to the gate junction conducting', axes=[axis('VG', -3, 1, 0.05)], probes=['drain', 'src'], currents=['VDD', 'VG'],
+         parts=[
+        P('dcVoltage', 'VDD', dict(plus='vdd', minus='GND'), voltage=12),
+        P('dcVoltage', 'VG', dict(plus='gate', minus='GND'), voltage=0),
+        P('resistor', 'RD', dict(a='vdd', b='drain'), resistance=2200),
+        P('resistor', 'RS', dict(a='src', b='GND'), resistance=330),
+        P('njfet', 'J1', dict(gate='gate', drain='drain', source='src'), **TEST_JFET)]),
+    dict(id='opamp-transfer', note='a TL072 inverting amplifier of gain 10 swept from rail to rail: the op-amp at DC (its '
+         'internal pole settled) and its swing. Against its rails the deck\'s stage sits up to 50 mV from where JSpice holds '
+         'it (a steep smooth limit, which ngspice needs, for a hard one): 0.5 mV at the output there', tolerance=5e-5,
+         absolute=5e-5, axes=[axis('VIN', -2.5, 2.5, 0.05)], probes=['out', 'inv'], currents=['VIN'], parts=[
+        P('dcVoltage', 'VIN', dict(plus='in', minus='GND'), voltage=0),
+        P('resistor', 'R1', dict(a='in', b='inv'), resistance=10_000),
+        P('resistor', 'R2', dict(a='inv', b='out'), resistance=100_000),
+        P('capacitor', 'C2', dict(a='inv', b='out'), capacitance=100e-12),
+        P('opAmp', 'U1', dict(minus='inv', plus='GND', out='out'), **TL072)]),
+    dict(id='triode-transfer', note='the 12AX7 stage with its grid swept from cut-off into grid current',
+         axes=[axis('VG', -5, 2, 0.1)], probes=['plate', 'cath'], currents=['VB'], parts=[
+        P('dcVoltage', 'VB', dict(plus='bplus', minus='GND'), voltage=250),
+        P('dcVoltage', 'VG', dict(plus='in', minus='GND'), voltage=0),
+        P('resistor', 'RG', dict(a='in', b='grid'), resistance=68_000),
+        P('triode', 'V1', dict(grid='grid', plate='plate', cathode='cath'), **TUBE_12AX7),
+        P('resistor', 'RP', dict(a='bplus', b='plate'), resistance=100_000),
+        P('resistor', 'RK', dict(a='cath', b='GND'), resistance=1500),
+        P('capacitor', 'CK', dict(a='cath', b='GND'), capacitance=22e-6)]),
+    dict(id='current-source-led', note='a red LED (with a series resistance) fed by a current source stepped from 0 to 30 mA, '
+         'a sine source in series resting at its 0.5 V offset', axes=[axis('I1', 0, 30e-3, 1e-3)], probes=['a', 'k'], currents=[],
+         parts=[
+        P('currentSource', 'I1', dict(plus='a', minus='GND'), current=0),
+        P('led', 'D1', dict(anode='a', cathode='k'), **TEST_LED),
+        P('acVoltage', 'V2', dict(plus='k', minus='m'), amplitude=2, offset=0.5, frequency=1000),
+        P('resistor', 'R1', dict(a='m', b='GND'), resistance=100)]),
+]
+
+def run_ngspice_dc_case(case):
+    lines, models = spice_elements(case['parts'])
+    lines[1] = DC_OPTIONS
+    data = tempfile.mktemp(suffix='.txt')
+    words = []
+    for a in case['axes']:
+        if a['part'] is None:
+            name = 'TEMP'
+        else:
+            kind = next(p['kind'] for p in case['parts'] if p['name'] == a['part'])
+            name = {'resistor': 'R', 'currentSource': 'I'}.get(kind, 'V') + a['part']
+        words.append('%s %.12g %.12g %.12g' % (name, a['start'], a['stop'], a['step']))
+    outputs = ['v(%s)' % net(x) for x in case['probes']] + ['i(V%s)' % x for x in case['currents']]
+    deck = '\n'.join(lines + models + ['.control', 'dc ' + ' '.join(words), 'wrdata %s %s' % (data, ' '.join(outputs)),
+                                       'quit', '.endc', '.end']) + '\n'
+    with tempfile.NamedTemporaryFile('w', suffix='.cir', delete=False) as f:
+        f.write(deck)
+    result = subprocess.run(['ngspice', '-b', f.name], capture_output=True, text=True, timeout=600)
+    if not os.path.exists(data) or 'aborted' in result.stdout + result.stderr:
+        sys.exit('ngspice failed:\n' + deck + result.stdout[-3000:] + result.stderr[-3000:])
+    rows = [list(map(float, line.split())) for line in open(data) if line.strip()]
+    os.unlink(data)
+    return [row[0] for row in rows], [[row[2 * k + 1] for row in rows] for k in range(len(outputs))]
+
+def axis_values(a):
+    """An axis's values, counted as ngspice counts them"""
+    direction = 1 if a['stop'] >= a['start'] else -1
+    values, value = [], a['start']
+    while direction * (value - a['stop']) <= 2.220446049250313e-13:
+        values.append(value)
+        value += abs(a['step']) * direction
+    return values
+
+def dc_main():
+    out = []
+    for case in DC_CASES:
+        swept, columns = run_ngspice_dc_case(case)
+        points = len(axis_values(case['axes'][0]))
+        curves = len(axis_values(case['axes'][1])) if len(case['axes']) > 1 else 1
+        if len(swept) != points * curves:
+            sys.exit('%s: ngspice gave %d points for %d x %d' % (case['id'], len(swept), curves, points))
+        probes = []
+        for k, name in enumerate(case['probes']):
+            part, terminal = next((p['name'], t) for p in case['parts'] for t, n in p['connections'].items() if n == name)
+            probes.append(dict(net=name, part=part, terminal=terminal, values=[float('%.12g' % v) for v in columns[k]]))
+        currents = []
+        for k, name in enumerate(case['currents']):
+            # a source's current runs into its + terminal in SPICE: what it delivers from it is the opposite
+            currents.append(dict(source=name, values=[float('%.12g' % -v) for v in columns[len(case['probes']) + k]]))
+        out.append(dict(id=case['id'], note=case['note'], axes=case['axes'], points=points, curves=curves, probes=probes,
+                        currents=currents, parts=case['parts']))
+        for key in ('tolerance', 'absolute'):
+            if key in case: out[-1][key] = case[key]
+        print('%-26s %d x %d points' % (case['id'], curves, points))
+    json.dump(dict(generator='tools/spice-reference/crosscheck.py --dc', ngspice=subprocess.run(
+        ['ngspice', '-v'], capture_output=True, text=True).stdout.split('\n')[1].strip(' *'), cases=out),
+        open(DC_FIXTURE, 'w'), indent=1)
+
 def rising_crossings(time, values):
     level = (max(values) + min(values)) / 2
     result = []
@@ -1130,5 +1303,7 @@ if __name__ == '__main__':
         devices_main()
     elif '--netlists' in sys.argv:
         netlists_main()
+    elif '--dc' in sys.argv:
+        dc_main()
     else:
         main()

@@ -148,6 +148,8 @@ public struct Circuit: Codable, Hashable, Sendable {
     public var midiMappings: [MIDIMapping]
     /// Its printed circuit board: footprints chosen, parts left off it, chips' units as the board has them
     public var pcb: PCBDesign?
+    /// Its DC sweep (SPICE's .dc), if it has one: what the sweep panel steps
+    public var dcSweep: DCSweep?
 
     public init(elements: [Element] = [], scopes: [ScopeSpec] = [], settings: SimulationSettings = SimulationSettings(),
                 netNames: [String: String] = [:], sequence: StepSequence? = nil, midiMappings: [MIDIMapping] = []) {
@@ -168,6 +170,7 @@ public struct Circuit: Codable, Hashable, Sendable {
         sequence = try container.decodeIfPresent(StepSequence.self, forKey: .sequence)
         midiMappings = try container.decodeIfPresent([MIDIMapping].self, forKey: .midiMappings) ?? []
         pcb = try container.decodeIfPresent(PCBDesign.self, forKey: .pcb)
+        dcSweep = try container.decodeIfPresent(DCSweep.self, forKey: .dcSweep)
     }
 
     public subscript(id: UUID) -> Element? {
@@ -200,6 +203,7 @@ public struct Circuit: Codable, Hashable, Sendable {
         elements.removeAll { ids.contains($0.id) }
         scopes.removeAll { ids.contains($0.elementID) }
         midiMappings.removeAll { ids.contains($0.part) }
+        dcSweep = dcSweep?.kept(in: self)
     }
 
     public mutating func update(_ id: UUID, _ change: (inout Element) -> Void) {

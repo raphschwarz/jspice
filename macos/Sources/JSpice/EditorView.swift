@@ -43,6 +43,10 @@ struct EditorView: View {
                     Divider()
                     ScopePanel(editor: editor, circuit: document.circuit)
                 }
+                if let sweep = document.circuit.dcSweep, !onBoard {
+                    Divider()
+                    DCSweepPanel(editor: editor, circuit: document.circuit, sweep: sweep)
+                }
                 Divider()
                 StatusBar(editor: editor, simulation: editor.simulation)
                     .sheet(isPresented: $editor.showChipSupport) { ChipSupportSheet(editor: editor) }

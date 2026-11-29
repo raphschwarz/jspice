@@ -21,6 +21,8 @@ public final class Simulator {
     private(set) var flat: Circuit
     public private(set) var time: Double = 0
     public private(set) var timeStep: Double
+    /// Whether this simulator solves the circuit at DC rather than through time (see `init(dc:)`)
+    public let isStatic: Bool
     /// Problems that keep the circuit from being simulated, or parts of it from working
     public private(set) var problems: [String] = []
     /// True when the equations cannot be solved; stepping stops until the circuit changes
@@ -925,8 +927,33 @@ public final class Simulator {
         self.circuit = Circuit()
         self.flat = Circuit()
         self.timeStep = timeStep
+        isStatic = false
         h = timeStep
         load(circuit)
+    }
+
+    /// A step so long that nothing is left of a capacitor's charging or a junction's stored charge: a static
+    /// simulator's
+    static let staticTimeStep = 1e30
+
+    /// A simulator that solves the circuit at DC, as SPICE's .op and .dc do: each `step` is a solve of the circuit with
+    /// its capacitors open (and no charge moving in its junctions), its inductors shorted and its signal sources at
+    /// rest (see `Circuit.atDC`), from the solution of the step before; time stands still, and microcontrollers do not
+    /// run. Its steps are `staticTimeStep` long: the same equations as a transient step's, with what depends on the
+    /// step's length gone.
+    public init(dc circuit: Circuit) {
+        self.circuit = Circuit()
+        self.flat = Circuit()
+        timeStep = Self.staticTimeStep
+        isStatic = true
+        h = timeStep
+        errorControl = false
+        load(circuit)
+    }
+
+    /// The circuit as it is simulated: its blocks' parts in their places, and at DC for a static simulator
+    private func flattened(_ circuit: Circuit) -> Circuit {
+        isStatic ? circuit.flattened().atDC() : circuit.flattened()
     }
 
     // MARK: - Loading and settings
@@ -973,7 +1000,7 @@ public final class Simulator {
             for (p, point) in topology.points.enumerated() { previousVoltages[point] = voltage(topology.nodeOfPoint[p]) }
         }
         circuit = newCircuit
-        flat = newCircuit.flattened()
+        flat = flattened(newCircuit)
         setTemperature(newCircuit.settings.temperature)
         topology = Topology(circuit: flat)
         nodeLists = NodeLists(topology.elementNodes)
@@ -1393,7 +1420,7 @@ public final class Simulator {
     public func updateParameters(_ newCircuit: Circuit) -> Bool {
         guard newCircuit.elements.count == circuit.elements.count, newCircuit.scopes == circuit.scopes else { return false }
         // a knob inside a block is a parameter of a part of the flattened circuit
-        let newFlat = newCircuit.flattened()
+        let newFlat = flattened(newCircuit)
         guard newFlat.elements.count == flat.elements.count else { return false }
         for (old, new) in zip(flat.elements, newFlat.elements) {
             var same = new
@@ -1503,7 +1530,8 @@ public final class Simulator {
     /// One time step, in substeps where it needs them
     public func step() {
         guard !isFailed else { return }
-        let end = time + timeStep
+        // (at DC, time stands still)
+        let end = isStatic ? time : time + timeStep
         // a playing sequence plays the keyboard; when it stops, it lets go of the key it was holding
         if let sequence = flat.sequence, sequence.playing, let state = sequence.state(at: end) {
             keyboard = KeyboardState(note: state.note, gate: state.gate)
@@ -1512,12 +1540,13 @@ public final class Simulator {
             keyboard.gate = false
             sequenceOwnsKeyboard = false
         }
-        if !chips.isEmpty {
+        if !chips.isEmpty && !isStatic {
             runChips()
             followPinSwitch()
         }
-        // without capacitors, inductors, stored charge or op-amp dynamics, smaller steps would only give the same answer again
-        let canSubdivide = !dynamicIndices.isEmpty || !junctionIndices.isEmpty
+        // without capacitors, inductors, stored charge or op-amp dynamics, smaller steps would only give the same answer
+        // again (as they would at DC)
+        let canSubdivide = (!dynamicIndices.isEmpty || !junctionIndices.isEmpty) && !isStatic
         if !canSubdivide { substepLevel = 0 }
         let whole = 1 << Self.finestLevel
         var position = 0
@@ -1545,7 +1574,8 @@ public final class Simulator {
                 }
             }
             Self.copy(x, into: &substepStartX)
-            predictNext = predictorReady && hasNonlinear
+            // (at DC there is no last substep to extrapolate along: the solve before was of this point or another)
+            predictNext = predictorReady && hasNonlinear && !isStatic
             predictionRatio = ratio
             decisionsMovedInSubstep = false
             var converged = solve(at: t, canHalve: mayReject, fromSubstepStart: true)
@@ -4005,6 +4035,15 @@ public final class Simulator {
         }
         // BDF2 for d(internal)/dt = drive - internal / tau
         let stage = (drive - (a1 * capacitorVoltage[i] + a2 * capacitorVoltagePrevious[i]) / h) / denominator
+        if isStatic {
+            // at DC the stage is where it comes to rest: no further than it can wind up (see `updateDynamicStates`,
+            // which holds it there after each step of a transient)
+            let bound = 3 * limit
+            if abs(stage - mid) > bound {
+                let held = stage > mid ? mid + bound : mid - bound
+                return (mid + limit * tanh((held - mid) / limit), 0, held)
+            }
+        }
         let t = tanh((stage - mid) / limit)
         return (mid + limit * t, (1 - t * t) * driveSlope / denominator, stage)
     }
@@ -4992,7 +5031,16 @@ public final class Simulator {
                 // times a guess crosses over, it is brought back to the edge of the linear range; after that it may
                 // cross, as it must when positive feedback snaps the output to the other limit (a comparator).
                 let range = opAmpLinearRange(i)
-                if vd * limitedVoltage[i] < 0 && abs(vd) > range && opAmpCrossings[i] < 3 {
+                if isStatic {
+                    // at DC the whole gain acts at once: the linear range is a few microvolts either side of the
+                    // input offset, which it is measured from
+                    let (centred, last) = (vd + c.offset, limitedVoltage[i] + c.offset)
+                    if centred * last < 0 && abs(centred) > range && opAmpCrossings[i] < 3 {
+                        opAmpCrossings[i] += 1
+                        limiting = true
+                        vd = (centred > 0 ? range : -range) - c.offset
+                    }
+                } else if vd * limitedVoltage[i] < 0 && abs(vd) > range && opAmpCrossings[i] < 3 {
                     opAmpCrossings[i] += 1
                     limiting = true
                     vd = vd > 0 ? range : -range

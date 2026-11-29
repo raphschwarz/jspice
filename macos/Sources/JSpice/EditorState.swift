@@ -993,6 +993,11 @@ final class EditorState: ObservableObject {
         edit("Remove Scope") { $0.scopes.removeAll { $0.id == id } }
     }
 
+    /// Sets, changes or (nil) removes the circuit's DC sweep, which the sweep panel shows
+    func setDCSweep(_ sweep: DCSweep?) {
+        edit(sweep == nil ? "Remove DC Sweep" : circuit.dcSweep == nil ? "Add DC Sweep" : "Change DC Sweep") { $0.dcSweep = sweep }
+    }
+
     func setScopeQuantity(_ id: UUID, _ quantity: Quantity) {
         edit("Change Scope") { circuit in
             if let i = circuit.scopes.firstIndex(where: { $0.id == id }) { circuit.scopes[i].quantity = quantity }

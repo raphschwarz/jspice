@@ -499,6 +499,44 @@ final class AutomationTests: XCTestCase {
         XCTAssertTrue(deck.contains("V1 in 0 DC 9"), deck)
     }
 
+    /// dc_sweep steps a source (and a second one around it) and reads probes at each point; kept, it is the circuit's
+    /// sweep, written as .dc and read back from one
+    func testAnAgentCanSweepAtDC() throws {
+        let session = CircuitSession()
+        _ = try session.call("build_circuit", arguments: ["parts": [
+            ["kind": "dcVoltage", "name": "V1", "params": ["voltage": 5], "connections": ["plus": "in", "minus": "GND"]],
+            ["kind": "resistor", "name": "R1", "params": ["resistance": "1k"], "connections": ["a": "in", "b": "out"]],
+            ["kind": "resistor", "name": "R2", "params": ["resistance": "3k"], "connections": ["a": "out", "b": "GND"]],
+            ["kind": "capacitor", "name": "C1", "params": ["capacitance": "1u"], "connections": ["a": "out", "b": "GND"]],
+        ]])
+        let swept = try XCTUnwrap(session.call("dc_sweep", arguments: [
+            "part": "V1", "start": 0, "stop": 8, "step": 2, "probes": ["V(out)", "I(R1)"],
+            "second": ["part": "R2", "start": "1k", "stop": "3k", "step": "2k"], "keep": true,
+        ]) as? [String: Any])
+        XCTAssertEqual(swept["swept"] as? String, "V1")
+        XCTAssertEqual(swept["values"] as? [Double], [0, 2, 4, 6, 8])
+        XCTAssertEqual(swept["points"] as? Int, 10)
+        XCTAssertEqual(swept["unconverged"] as? Int, 0)
+        let curves = try XCTUnwrap(swept["curves"] as? [[String: Any]])
+        XCTAssertEqual(curves.count, 2)
+        XCTAssertEqual(curves[1]["second"] as? Double, 3000)
+        let out = try XCTUnwrap(((curves[1]["probes"] as? [String: Any])?["V(out)"] as? [String: Any])?["values"] as? [Double])
+        XCTAssertEqual(out[4], 6, accuracy: 1e-6, "8 V through 1 kΩ and 3 kΩ, the capacitor open")
+        let halved = try XCTUnwrap(((curves[0]["probes"] as? [String: Any])?["V(out)"] as? [String: Any])?["max"] as? Double)
+        XCTAssertEqual(halved, 4, accuracy: 1e-6)
+        // kept: the circuit's sweep, and a .dc line in its deck
+        XCTAssertNotNil(session.circuit.dcSweep)
+        let deck = try XCTUnwrap((session.call("export_spice", arguments: [:]) as? [String: Any])?["netlist"] as? String)
+        XCTAssertTrue(deck.contains(".dc V1 0 8 2 R2 1000 3000 2000"), deck)
+        _ = try session.call("import_spice", arguments: ["netlist": deck])
+        XCTAssertEqual(session.circuit.dcSweep?.primary.values.count, 5)
+        // the temperature, and what cannot be swept
+        let hot = try XCTUnwrap(session.call("dc_sweep", arguments: ["part": "TEMP", "start": 0, "stop": 100, "step": 50, "probes": ["V(out)"]]) as? [String: Any])
+        XCTAssertEqual(hot["swept"] as? String, "Temperature")
+        XCTAssertThrowsError(try session.call("dc_sweep", arguments: ["part": "C1", "start": 0, "stop": 1, "step": 0.1, "probes": ["V(out)"]]))
+        XCTAssertThrowsError(try session.call("dc_sweep", arguments: ["part": "V1", "start": 0, "stop": 1, "step": 0, "probes": ["V(out)"]]))
+    }
+
     func testAnAgentCanOptimizeAFilter() throws {
         let session = CircuitSession()
         _ = try session.call("build_circuit", arguments: ["parts": [

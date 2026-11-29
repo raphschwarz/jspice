@@ -30,6 +30,49 @@ public enum SpiceNetlist {
         public var parts: [NetlistPart]
         /// What was left out, and why
         public var warnings: [String]
+        /// The deck's .dc analysis, if it has one: the part each axis sweeps, by name (nil: the temperature), from
+        /// its start to its stop by its step; the first axis first
+        public var dc: [DCAxis] = []
+    }
+
+    /// One axis of a deck's .dc line
+    public struct DCAxis: Equatable, Sendable {
+        /// The swept source's or resistor's name as the deck writes it; nil for TEMP
+        public var name: String?
+        public var start: Double
+        public var stop: Double
+        public var step: Double
+    }
+
+    /// A .dc line's axes: `.dc SRC START STOP STEP [SRC2 START2 STOP2 STEP2]`, SRC a source, a resistor or TEMP; nil
+    /// when it cannot be read
+    static func dcAxes(_ words: [String], _ parameters: [String: Double], _ functions: [String: SpiceExpression.UserFunction]) -> [DCAxis]? {
+        let rest = Array(words.dropFirst())
+        guard rest.count == 4 || rest.count == 8 else { return nil }
+        var axes: [DCAxis] = []
+        for k in stride(from: 0, to: rest.count, by: 4) {
+            guard let start = evaluate(rest[k + 1], parameters, functions), let stop = evaluate(rest[k + 2], parameters, functions),
+                  let step = evaluate(rest[k + 3], parameters, functions) else { return nil }
+            axes.append(DCAxis(name: rest[k].lowercased() == "temp" ? nil : rest[k], start: start, stop: stop, step: step))
+        }
+        return axes
+    }
+
+    /// The sweep a deck's .dc asks for, on the circuit drawn from the deck: nil when a part it names is not one of the
+    /// circuit's sources or resistors
+    static func sweep(_ axes: [DCAxis], in circuit: Circuit) -> DCSweep? {
+        func axis(_ a: DCAxis) -> DCSweep.Axis? {
+            guard let name = a.name else { return DCSweep.Axis(elementID: nil, start: a.start, stop: a.stop, step: a.step) }
+            guard let element = circuit.elements.first(where: { $0.name.lowercased() == name.lowercased() }),
+                  DCSweep.Axis.defaultParameter(element.kind) != nil else { return nil }
+            return DCSweep.Axis(elementID: element.id, start: a.start, stop: a.stop, step: a.step)
+        }
+        guard let first = axes.first, let primary = axis(first) else { return nil }
+        if axes.count > 1 {
+            guard let secondary = axis(axes[1]) else { return nil }
+            return DCSweep(primary: primary, secondary: secondary)
+        }
+        return DCSweep(primary: primary)
     }
 
     /// Reads a file a deck includes: its path as the deck writes it and the name of the file that includes it (nil
@@ -177,6 +220,7 @@ public enum SpiceNetlist {
         // .param's constants, each worked out from those before it, and .func's functions
         var parameters: [String: Double] = [:]
         var functions: [String: SpiceExpression.UserFunction] = [:]
+        var dc: [DCAxis] = []
         for line in lines.dropFirst() where !line.isEmpty && !line.hasPrefix("*") {
             let words = tokens(line)
             guard let first = words.first?.lowercased() else { continue }
@@ -222,6 +266,12 @@ public enum SpiceNetlist {
                         warnings.append(".param \(assignment.name): can't work out \(assignment.value)")
                     }
                 }
+            } else if first == ".dc" && open == nil {
+                if let axes = dcAxes(words, parameters, functions) {
+                    dc = axes
+                } else {
+                    warnings.append("Can't read \(line)")
+                }
             } else if first.hasPrefix(".") {
                 if first == ".global" { warnings.append("\(words[0]) is not followed: \(line)") }
             } else if open != nil {
@@ -231,16 +281,32 @@ public enum SpiceNetlist {
             }
         }
         var cache: [String: BlockDefinition] = [:]
-        let parts = elements(top, models: models, globalModels: models, subcircuits: subcircuits, cache: &cache, warnings: &warnings, depth: 0,
+        var parts = elements(top, models: models, globalModels: models, subcircuits: subcircuits, cache: &cache, warnings: &warnings, depth: 0,
                              spellings: Spellings(), parameters: parameters, functions: functions)
-        return Import(title: title, parts: parts, warnings: warnings)
+        // a 0 V source that .dc sweeps is a source, not the ammeter a 0 V source is otherwise read as
+        let swept = Set(dc.compactMap { $0.name?.lowercased() })
+        for k in parts.indices where parts[k].kind == .ammeter && swept.contains(parts[k].name.lowercased()) {
+            let c = parts[k].connections
+            parts[k] = NetlistPart(kind: .dcVoltage, name: parts[k].name, params: ["voltage": 0],
+                                   connections: ["plus": c["in"] ?? "0", "minus": c["out"] ?? "0"])
+        }
+        return Import(title: title, parts: parts, warnings: warnings, dc: dc)
     }
 
-    /// The parsed netlist drawn as a circuit
+    /// The parsed netlist drawn as a circuit, with the deck's .dc analysis as its DC sweep
     public static func circuit(from text: String, include: Includer? = nil) throws -> (circuit: Circuit, warnings: [String]) {
         let imported = parse(text, include: include)
         guard !imported.parts.isEmpty else { throw NetlistError.empty }
-        return (try SchematicLayout.layout(imported.parts), imported.warnings)
+        var circuit = try SchematicLayout.layout(imported.parts)
+        var warnings = imported.warnings
+        if !imported.dc.isEmpty {
+            circuit.dcSweep = sweep(imported.dc, in: circuit)
+            if circuit.dcSweep == nil {
+                let names = imported.dc.map { $0.name ?? "TEMP" }.joined(separator: ", ")
+                warnings.append(".dc \(names): not a source or a resistor of the circuit, left out")
+            }
+        }
+        return (circuit, warnings)
     }
 
     /// Words of a line, with "(", ")" and "," as spaces except inside a source's function (kept as one word)
@@ -824,11 +890,28 @@ public enum SpiceNetlist {
         let pacing = Pacing.suggest(for: circuit)
         let duration = max(Pacing.slowestTimeScale(of: circuit) ?? 0.01, 1e-6) * 5
         deck.lines.append(".tran \(format(pacing.timeStep)) \(format(duration))")
+        if let sweep = circuit.dcSweep { deck.lines.append(dcLine(sweep, in: circuit, deck)) }
         deck.lines.append(".end")
         return deck.lines.joined(separator: "\n") + "\n"
     }
 
     static func format(_ v: Double) -> String { String(format: "%.6g", v) }
+
+    /// The circuit's DC sweep as a .dc line, its sources and resistors by the names the deck gives them; a comment when
+    /// it steps what SPICE's .dc cannot (another part's parameter)
+    private static func dcLine(_ sweep: DCSweep, in circuit: Circuit, _ deck: Deck) -> String {
+        func words(_ axis: DCSweep.Axis) -> String? {
+            guard axis.isSpice(in: circuit) else { return nil }
+            let values = "\(format(axis.start)) \(format(axis.stop)) \(format(abs(axis.step) * (axis.stop >= axis.start ? 1 : -1)))"
+            guard let id = axis.elementID, let element = circuit[id] else { return "TEMP " + values }
+            let letter = element.kind == .resistor ? "R" : element.kind == .currentSource ? "I" : "V"
+            return deck.device(letter, element.name) + " " + values
+        }
+        guard let primary = words(sweep.primary) else { return "* the DC sweep steps what SPICE's .dc cannot: left out" }
+        guard let axis = sweep.secondary else { return ".dc " + primary }
+        guard let secondary = words(axis) else { return "* the DC sweep's second axis steps what SPICE's .dc cannot: left out" }
+        return ".dc \(primary) \(secondary)"
+    }
 
     private struct Deck {
         var lines: [String] = []

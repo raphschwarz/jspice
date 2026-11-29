@@ -254,6 +254,19 @@ public final class CircuitSession {
                 "measure": ["type": "object", "description": "What to measure on each circuit: {\"type\": \"ac\", \"source\": \"VIN\", \"output\": \"V(out)\", \"frequencies\": [100, 1000]} (small-signal gain and phase, with the peak and the -3 dB corner when there are three or more frequencies), {\"type\": \"op\", \"probes\": [\"V(out)\", \"I(Q1)\"]} (the operating point it settles to), or {\"type\": \"transient\", \"duration\": 0.1, \"skip\": 0.05, \"probes\": [\"V(out)\"]} (min, max, mean, RMS, peak-to-peak and frequency after skip seconds). Each may give settle (seconds)."],
              ], required: ["measure"]),
              run: { session, arguments in try session.monteCarlo(arguments) }),
+        Tool(name: "dc_sweep",
+             description: "DC sweep, as SPICE's .dc: steps a source's voltage or current, a resistor's resistance, another part's parameter or the temperature from start to stop, and solves the circuit at DC at each value (capacitors open, inductors shorted, signal sources at rest: a sine at its offset, a square wave at its low level; microcontrollers do not run). Each point starts from the solution of the one before, so a circuit with hysteresis is traced in the sweep's direction. A second axis (\"second\") repeats the sweep at each of its values, one curve each: a transistor's output characteristics, VCE swept at several base currents. Returns each probe's value at every point, curve by curve, with its least and greatest. keep true saves the sweep with the circuit: the app's sweep panel plots it, and export_spice writes it as a .dc line (import_spice reads one).",
+             inputSchema: schema([
+                "part": string("The part stepped: a DC voltage or current source, a resistor (or any part, with parameter); \"TEMP\" for the temperature in °C"),
+                "parameter": string("The part's parameter to step when it is not the part's own value (a source's voltage or current, an AC source's offset, a resistor's resistance, a potentiometer's position): a key from list_parts"),
+                "start": ["description": "First value"],
+                "stop": ["description": "Last value (the sweep runs towards it, up or down)"],
+                "step": ["description": "From each value to the next"],
+                "second": ["type": "object", "description": "A second axis around the first: {\"part\": \"IB\", \"start\": \"10u\", \"stop\": \"50u\", \"step\": \"10u\"} (part, parameter, start, stop and step as the first's)"],
+                "probes": ["type": "array", "items": ["type": "string"], "description": "What to read at each point: \"V(net)\", \"V(part)\", \"V(part.terminal)\", \"I(part)\", \"P(part)\""],
+                "keep": ["type": "boolean", "description": "Save the sweep with the circuit (default false)"],
+             ], required: ["part", "start", "stop", "step", "probes"]),
+             run: { session, arguments in try session.dcSweep(arguments) }),
         Tool(name: "noise",
              description: "Noise analysis, as SPICE's .noise: the circuit settles from rest (its input source held still), is linearised, and every resistor's thermal noise (4kT/R), junction's shot noise (2qI), field-effect transistor's channel noise, tube's and op-amp's input noise (TL072 18 nV/√Hz, NE5532 5, LM358 40) is carried to the output. Returns the output's noise density at each frequency, the same referred to the input source (divided by the gain from it), the total RMS noise over the band, and the parts it comes from, loudest first. No flicker (1/f) noise.",
              inputSchema: schema([
@@ -677,7 +690,10 @@ public final class CircuitSession {
         }
         next.settings = circuit.settings
         next.sequence = circuit.sequence
-        if keepExisting { next.scopes = circuit.scopes.filter { scope in next.elements.contains { $0.id == scope.elementID } } }
+        if keepExisting {
+            next.scopes = circuit.scopes.filter { scope in next.elements.contains { $0.id == scope.elementID } }
+            next.dcSweep = circuit.dcSweep?.kept(in: next)
+        }
         replace(next, action)
     }
 
@@ -1240,6 +1256,91 @@ public final class CircuitSession {
         ]
         if let source { reply["input"] = circuit.elements[source].name }
         return reply
+    }
+
+    /// One axis of a DC sweep from a tool's arguments: a part (and the parameter of it to step) or TEMP, start, stop and
+    /// step
+    private func dcAxis(_ arguments: [String: Any], _ what: String) throws -> DCSweep.Axis {
+        let name = try Self.text(arguments, "part")
+        guard let start = try Self.number(arguments["start"], "start"), let stop = try Self.number(arguments["stop"], "stop"),
+              let step = try Self.number(arguments["step"], "step") else {
+            throw ToolError("\(what) needs \"start\", \"stop\" and \"step\"")
+        }
+        if name.uppercased() == "TEMP", !circuit.elements.contains(where: { $0.name == name }) {
+            return DCSweep.Axis(elementID: nil, start: start, stop: stop, step: step)
+        }
+        let element = circuit.elements[try index(ofPart: name)]
+        var parameter = arguments["parameter"] as? String
+        if parameter?.isEmpty == true { parameter = nil }
+        if let parameter {
+            guard element.kind.params.contains(where: { $0.key == parameter }) else {
+                throw ToolError("\(element.name) has no parameter \(parameter); parameters: \(element.kind.params.map(\.key).joined(separator: ", "))")
+            }
+        } else if DCSweep.Axis.defaultParameter(element.kind) == nil {
+            throw ToolError("\(element.name) is a \(element.kind.displayName): name the \"parameter\" to step (\(element.kind.params.map(\.key).joined(separator: ", ")))")
+        }
+        return DCSweep.Axis(elementID: element.id, parameter: parameter, start: start, stop: stop, step: step)
+    }
+
+    /// The most points a dc_sweep tool call solves
+    private static let maxDCPoints = 20_000
+
+    func dcSweep(_ arguments: [String: Any]) throws -> Any {
+        var sweep = DCSweep(primary: try dcAxis(arguments, "The sweep"))
+        if let second = arguments["second"] as? [String: Any] { sweep.secondary = try dcAxis(second, "The second axis") }
+        if let problem = sweep.problem(in: circuit) { throw ToolError(problem) }
+        let specs = arguments["probes"] as? [String] ?? []
+        guard !specs.isEmpty else { throw ToolError("\"probes\" should list what to read at each point, for example [\"V(out)\", \"I(V1)\"]") }
+        let probes = try specs.map { try probe($0) }
+        let values = sweep.primary.values
+        let curveValues = sweep.secondary?.values
+        guard values.count * (curveValues?.count ?? 1) <= Self.maxDCPoints else {
+            throw ToolError("The sweep has \(values.count * (curveValues?.count ?? 1)) points: at most \(Self.maxDCPoints)")
+        }
+        let wallStart = Date()
+        // by curve, then probe, then point
+        var readings: [[[Double]]] = []
+        var unconverged = 0
+        let problems = Simulator.sweepDC(circuit, sweep, shouldStop: { Date().timeIntervalSince(wallStart) > Self.maxWallSeconds }) {
+            curve, _, simulator, converged in
+            if curve >= readings.count { readings.append([[Double]](repeating: [], count: probes.count)) }
+            for (k, probe) in probes.enumerated() { readings[curve][k].append(probe.read(simulator)) }
+            if !converged { unconverged += 1 }
+        }
+        let truncated = problems == ["Stopped."]
+        if !truncated, !problems.isEmpty { throw ToolError(problems.joined(separator: " ")) }
+        // (JSON has no infinity: a resistance read where no current flows)
+        func json(_ value: Double) -> Any { value.isFinite ? value : NSNull() }
+        var curves: [[String: Any]] = []
+        for (c, curve) in readings.enumerated() {
+            var outputs: [String: Any] = [:]
+            for (k, probe) in probes.enumerated() {
+                let finite = curve[k].filter(\.isFinite)
+                outputs[probe.label] = ["values": curve[k].map(json), "min": json(finite.min() ?? .nan), "max": json(finite.max() ?? .nan)]
+            }
+            var entry: [String: Any] = ["probes": outputs]
+            if let curveValues, c < curveValues.count { entry["second"] = curveValues[c] }
+            curves.append(entry)
+        }
+        let label = sweep.primary.label(in: circuit)
+        var result: [String: Any] = [
+            "swept": label.name, "unit": label.unit, "values": values, "curves": curves,
+            "points": readings.reduce(0) { $0 + ($1.first?.count ?? 0) }, "unconverged": unconverged,
+            "wall_seconds": Date().timeIntervalSince(wallStart), "truncated": truncated,
+        ]
+        if let secondary = sweep.secondary {
+            let second = secondary.label(in: circuit)
+            result["second_swept"] = second.name
+            result["second_unit"] = second.unit
+        }
+        if unconverged > 0 {
+            result["note"] = "\(unconverged) point\(unconverged == 1 ? " was" : "s were") not solved (no DC solution found there: an oscillator, or a circuit switching between two states)"
+        }
+        if arguments["keep"] as? Bool == true {
+            change("Set DC Sweep") { $0.dcSweep = sweep }
+            result["kept"] = true
+        }
+        return result
     }
 
     /// The frequencies of a small-signal analysis: start to stop, evenly on a log scale

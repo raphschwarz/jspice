@@ -52,6 +52,12 @@ struct CircuitCommands: Commands {
             Button("Reset") { editor?.simulation.reset() }
                 .keyboardShortcut(.return, modifiers: [.command, .shift])
                 .disabled(editor == nil)
+            Divider()
+            Button(editor?.circuit.dcSweep == nil ? "Add DC Sweep" : "Remove DC Sweep") {
+                guard let editor else { return }
+                editor.setDCSweep(editor.circuit.dcSweep == nil ? DCSweepPanel.suggestedSweep(editor.circuit) : nil)
+            }
+            .disabled(editor == nil)
         }
         CommandMenu("Circuit") {
             Button("Rotate") { editor?.rotateSelection() }
