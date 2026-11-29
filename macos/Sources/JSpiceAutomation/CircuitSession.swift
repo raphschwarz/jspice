@@ -67,7 +67,8 @@ public final class CircuitSession {
     KiCad project beside the circuit's file, with each part on a footprint from KiCad's libraries (pcb_part changes \
     one, pcb_footprints searches them). The board is laid out and routed in KiCad's PCB editor (pcb_open); pcb_update \
     keeps it and the schematic in step both ways, pcb_status says how they stand, pcb_drc checks the design rules and \
-    pcb_fabricate makes the Gerbers, drill and assembly files for a board house.
+    pcb_fabricate makes the Gerbers, drill and assembly files for a board house; pcb_panelize makes a panel of copies \
+    of the board, on tabs or V-cuts, with rails, fiducials and tooling holes.
     """
 
     public static let tools: [Tool] = [

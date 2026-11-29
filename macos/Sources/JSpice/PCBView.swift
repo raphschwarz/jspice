@@ -1700,6 +1700,10 @@ struct PCBSidePanel: View {
             .menuIndicator(.visible)
             .fixedSize()
             .disabled(board.busy != nil)
+            Button("Panelize…", systemImage: "square.grid.2x2") { board.panelSheet = true }
+                .disabled(board.busy != nil)
+                .help("A panel of copies of the board on tabs or V-cuts, with rails, fiducials and tooling holes, for a board house or an assembly line")
+                .sheet(isPresented: $board.panelSheet) { PCBPanelSheet(board: board) }
             PCBFabricationLimitsMenu(board: board)
         }
         .buttonStyle(.borderless)

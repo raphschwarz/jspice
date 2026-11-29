@@ -90,6 +90,11 @@ final class BoardToolsTests: XCTestCase {
         let files = try call("pcb_fabricate", ["maker": "jlcpcb"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(files["zip"] as? String)))
         XCTAssertNotNil(files["positions"])
+        // a panel of it, two by two on tabs, and its files made without KiCad
+        let panel = try call("pcb_panelize", ["rows": 2, "columns": 2, "fabricate": "generic", "engine": "jspice"])
+        XCTAssertEqual(panel["boards"] as? Int, 4)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(panel["panel"] as? String)))
+        XCTAssertNotNil((panel["fabrication"] as? [String: Any])?["positions"])
     }
 
     /// The blinker's board (docs/pcb) without its tracks, routed by an agent with the PCB view's router, checked by

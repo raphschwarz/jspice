@@ -76,6 +76,8 @@ final class BoardController: ObservableObject {
     @Published private(set) var apiEnabled = true
     /// The board house whose limits are shown (the limits sheet), nil for none
     @Published var limitsSheet: KiCadFabrication.Maker?
+    /// Whether the Panelize sheet is open
+    @Published var panelSheet = false
 
     weak var editor: EditorState?
     /// Where the board's work is done, one piece at a time (AI agents' board tools too, through the automation bridge)
@@ -496,8 +498,9 @@ final class BoardController: ObservableObject {
 
     /// The files a board house needs to make the board (Gerbers, drill files, assembly files), in a folder the user
     /// chooses
-    private func makeFabricationFiles(_ maker: KiCadFabrication.Maker, engine: BoardLink.FabricationEngine?) {
-        guard let (boardFile, withoutKiCad) = canFabricate else { return }
+    private func makeFabricationFiles(_ maker: KiCadFabrication.Maker, engine: BoardLink.FabricationEngine?, of other: URL? = nil) {
+        // (another board's, a panel's: by KiCad where it is installed)
+        guard let (boardFile, withoutKiCad) = other.map({ ($0, availability != .board) }) ?? canFabricate else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -513,7 +516,7 @@ final class BoardController: ObservableObject {
             defer { busy = nil }
             do {
                 let made = try await worker.run { w -> BoardLink.Fabricated in
-                    let link = w.link ?? BoardLink(boardFile: boardFile, installation: nil)
+                    let link = other.map { BoardLink(boardFile: $0, installation: w.installation) } ?? w.link ?? BoardLink(boardFile: boardFile, installation: nil)
                     return try link.fabricateReporting(into: folder, maker: maker, engine: withoutKiCad ? .port : engine)
                 }
                 failure = nil
@@ -527,6 +530,54 @@ final class BoardController: ObservableObject {
 
     /// The same by JSpice's own writers, whether KiCad is installed or not
     func fabricateWithoutKiCad(_ maker: KiCadFabrication.Maker) { fabricate(maker, engine: .port) }
+
+    /// Panelize: a panel of the board as saved (Panel: copies of it on tabs or V-cuts, rails, fiducials and tooling
+    /// holes) written beside it as "NAME panel.kicad_pcb" with its project and rules files; then its fabrication
+    /// files offered
+    func panelize(_ description: PanelDescription, second: URL?) {
+        guard let boardFile, FileManager.default.fileExists(atPath: boardFile.path) else { return NSSound.beep() }
+        busy = "Making the panel…"
+        Task {
+            defer { busy = nil }
+            do {
+                let made = try await worker.run { w -> (file: URL, summary: String) in
+                    let (file, r) = try Panel.write(boardFile, second: second, description,
+                                                    fiducial: Panel.libraryFiducial(w.installation, description))
+                    let f = KiCadNumber.format
+                    var parts = ["\(r.copies.count) boards on a panel \(f(Double(r.box.width) / 1e6)) by \(f(Double(r.box.height) / 1e6)) mm"]
+                    if r.tabs > 0 { parts.append("\(r.tabs) tabs with \(r.bites) mouse bites") }
+                    if r.vCuts > 0 { parts.append("\(r.vCuts) V-cuts") }
+                    if !r.fiducials.isEmpty { parts.append("\(r.fiducials.count) fiducials") }
+                    if !r.toolingHoles.isEmpty { parts.append("\(r.toolingHoles.count) tooling holes") }
+                    return (file, parts.joined(separator: ", ") + "." + r.notes.map { " " + $0 + "." }.joined())
+                }
+                failure = nil
+                offerPanelFiles(made.file, summary: made.summary)
+            } catch {
+                failure = "\(error)"
+            }
+        }
+    }
+
+    private func offerPanelFiles(_ file: URL, summary: String) {
+        let alert = NSAlert()
+        alert.messageText = "The panel is made"
+        alert.informativeText = summary + "\nWritten as \(file.lastPathComponent) beside the board, with its project and rules. Its fabrication files can be made now, for the board house chosen below."
+        let houses = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 220, height: 26), pullsDown: false)
+        houses.addItems(withTitles: KiCadFabrication.Maker.allCases.map(\.title))
+        alert.accessoryView = houses
+        alert.addButton(withTitle: "Make Fabrication Files…")
+        alert.addButton(withTitle: "Show in Finder")
+        alert.addButton(withTitle: "OK")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            makeFabricationFiles(KiCadFabrication.Maker.allCases[max(0, houses.indexOfSelectedItem)], engine: nil, of: file)
+        case .alertSecondButtonReturn:
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        default:
+            break
+        }
+    }
 
     private func showMade(_ made: BoardLink.Fabricated, maker: KiCadFabrication.Maker) {
         let package = made.package

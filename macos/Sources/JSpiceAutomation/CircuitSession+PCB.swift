@@ -55,6 +55,35 @@ extension CircuitSession {
                                   "folder": string("Where to put the files (by default a folder beside the board)"),
                                   "engine": string("\"kicad\" or \"jspice\" (by default KiCad where it is installed)")]),
              run: { session, arguments in try session.pcbFabricate(arguments) }),
+        Tool(name: "pcb_panelize",
+             description: "A panel of the board for a board house or an assembly line: rows × columns of copies (each with all of the board's items, its nets by name, as KiCad's Append Board appends a board), held by tabs with mouse bites across a gap, or touching along V-cuts, with rails (top and bottom, left and right, or a frame) carrying three fiducials and tooling holes. Written as \"NAME panel.kicad_pcb\" beside the board (as saved), with its project and rules files, checked to have an outline KiCad takes. With fabricate, its fabrication files are made too, as pcb_fabricate makes the board's. Lengths in mm.",
+             inputSchema: schema(["rows": ["type": "integer", "description": "Rows of boards (2 by default)"],
+                                  "columns": ["type": "integer", "description": "Columns of boards (2 by default)"],
+                                  "separation": string("\"mouse_bites\" (the default: tabs across a gap) or \"v_cuts\" (the boards touch; a line on v_cut_layer across the panel for each cut)"),
+                                  "spacing": ["type": "number", "description": "The gap between the boards and to the rails (2 by default; 0 for V-cuts)"],
+                                  "rails": string("\"top_bottom\" (the default), \"left_right\", \"frame\" or \"none\""),
+                                  "rail_width": ["type": "number", "description": "5 by default"],
+                                  "tab_width": ["type": "number", "description": "5 by default"],
+                                  "tab_count": ["type": "integer", "description": "Tabs on each edge facing a neighbour or a rail (2 by default; 0 to space them by tab_spacing)"],
+                                  "tab_spacing": ["type": "number", "description": "With tab_count 0: the most a tab is from the next"],
+                                  "bite_diameter": ["type": "number", "description": "The mouse bites' holes (0.5 by default)"],
+                                  "bite_pitch": ["type": "number", "description": "The least distance between their centres (1 by default)"],
+                                  "bite_setback": ["type": "number", "description": "How far into the board their centres are (0 by default)"],
+                                  "v_cut_layer": string("The layer the V-cuts are drawn on (\"Cmts.User\" by default)"),
+                                  "v_cut_text": string("The note at each V-cut (\"V-CUT\")"),
+                                  "rotated": string("Copies turned half round: \"none\" (the default), \"rows\", \"columns\" (every second one) or \"checkerboard\""),
+                                  "fiducials": ["type": "boolean", "description": "Three fiducials on the rails (true by default): KiCad's own from its Fiducial library where installed"],
+                                  "fiducial_copper": ["type": "number", "description": "Their copper dot (1 by default)"],
+                                  "fiducial_mask": ["type": "number", "description": "Their solder mask opening (2 by default)"],
+                                  "tooling_hole_diameter": ["type": "number", "description": "Unplated holes in the rails' corners (0, none, by default)"],
+                                  "corner_radius": ["type": "number", "description": "The panel's corners rounded (0 by default)"],
+                                  "reference_suffix": string("After each part's reference in a copy: {n} the copy's number, {r} its row, {c} its column (\"\" by default: the references as they are)"),
+                                  "second_board": string("Another .kicad_pcb to mix in (its layers among the board's)"),
+                                  "mixed": string("Which copies are of second_board: \"rows\", \"columns\" (every second one) or \"checkerboard\""),
+                                  "path": string("The panel's file (by default \"NAME panel.kicad_pcb\" beside the board)"),
+                                  "fabricate": string("Make its fabrication files too, for \"jlcpcb\", \"pcbway\", \"oshpark\" or \"generic\""),
+                                  "engine": string("For fabricate: \"kicad\" or \"jspice\" (by default KiCad where it is installed)")]),
+             run: { session, arguments in try session.pcbPanelize(arguments) }),
         Tool(name: "pcb_open",
              description: "Opens the board in KiCad's PCB editor on this computer, where it is laid out and routed. With KiCad's API on, JSpice then changes the board there as the schematic changes; enable_api turns it on (KiCad reads it as it starts).",
              inputSchema: schema(["enable_api": ["type": "boolean", "description": "Turn on KiCad's API first"]]),
@@ -361,6 +390,53 @@ extension CircuitSession {
             if !package.drawings.isEmpty { result["drawings"] = package.drawings.map(\.path) }
             if let drc = package.drc {
                 result["drc"] = ["clean": drc.isClean, "errors": drc.errors.count, "unrouted": drc.unconnected.count] as [String: Any]
+            }
+            return result
+        }
+    }
+
+    func pcbPanelize(_ arguments: [String: Any]) throws -> Any {
+        func path(_ key: String) -> URL? {
+            (arguments[key] as? String).flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+        }
+        let description: PanelDescription
+        do { description = try PanelDescription(values: arguments) } catch let error as PanelError { throw ToolError(error.description) }
+        let makerName = (arguments["fabricate"] as? String)?.lowercased().replacingOccurrences(of: " ", with: "")
+        let maker = try makerName.map { name -> KiCadFabrication.Maker in
+            guard let maker = KiCadFabrication.Maker(rawValue: name) else {
+                throw ToolError("fabricate should be \"jlcpcb\", \"pcbway\", \"oshpark\" or \"generic\", not \"\(name)\"")
+            }
+            return maker
+        }
+        let engineName = (arguments["engine"] as? String ?? "").lowercased()
+        guard ["", "kicad", "jspice"].contains(engineName) else { throw ToolError("engine should be \"kicad\" or \"jspice\"") }
+        let engine: BoardLink.FabricationEngine? = engineName == "kicad" ? .kicad : engineName == "jspice" ? .port : nil
+        return try withBoard(needsKiCad: false) { link -> Any in
+            guard link.exists else { throw ToolError("The circuit has no board yet: pcb_create makes one") }
+            let made: (file: URL, result: PanelResult)
+            do {
+                made = try Panel.write(link.boardFile, second: path("second_board"), description,
+                                       fiducial: Panel.libraryFiducial(link.installation, description), to: path("path"))
+            } catch let error as PanelError {
+                throw ToolError(error.description)
+            }
+            let r = made.result
+            var result: [String: Any] = ["panel": made.file.path, "boards": r.copies.count,
+                                         "size_mm": [Self.rounded(Double(r.box.width) / 1e6), Self.rounded(Double(r.box.height) / 1e6)],
+                                         "tabs": r.tabs, "mouse_bites": r.bites, "v_cuts": r.vCuts,
+                                         "fiducials": r.fiducials.count, "tooling_holes": r.toolingHoles.count]
+            if !r.notes.isEmpty { result["notes"] = r.notes }
+            if let maker {
+                let panelLink = BoardLink(boardFile: made.file, installation: link.installation)
+                let folder = made.file.deletingLastPathComponent()
+                    .appendingPathComponent(made.file.deletingPathExtension().lastPathComponent + "-" + (maker == .generic ? "fabrication" : maker.rawValue))
+                let fabricated = try panelLink.fabricateReporting(into: folder, maker: maker, engine: engine)
+                var files: [String: Any] = ["folder": fabricated.package.folder.path,
+                                            "made_by": fabricated.engine == .kicad ? "KiCad" : "JSpice (KiCad's writers, brought over)"]
+                if let zip = fabricated.package.zip { files["zip"] = zip.path }
+                if let positions = fabricated.package.positions { files["positions"] = positions.path }
+                if !fabricated.unsupported.isEmpty { files["not_as_kicad_writes"] = fabricated.unsupported }
+                result["fabrication"] = files
             }
             return result
         }
