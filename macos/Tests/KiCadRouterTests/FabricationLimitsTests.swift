@@ -81,7 +81,7 @@ final class FabricationLimitsTests: XCTestCase {
         var r = rules(project)
         XCTAssertEqual(r["min_track_width"], 0.2)             // KiCad's 0.2, JLCPCB's 0.1
         XCTAssertEqual(r["min_clearance"], 0.1)               // KiCad's 0, JLCPCB's 0.1
-        XCTAssertEqual(r["min_via_annular_width"], 0.5)       // KiCad's 0.5, JLCPCB's 0.05
+        XCTAssertEqual(r["min_via_annular_width"], 0.1)       // KiCad's 0.1, JLCPCB's 0.05
         XCTAssertEqual(r["min_text_height"], 1.0)             // KiCad's 0.8, JLCPCB's 1.0
         XCTAssertEqual(r["min_text_thickness"], 0.15)
         XCTAssertEqual(r["min_copper_edge_clearance"], 0.5)
