@@ -300,19 +300,24 @@ final class SpiceDiode {
             }
         }
         if cjsw > 0 {
-            if vd < fcvSidewall {
-                let arg = 1 - vd / vjsw
-                let sarg = exp(-mjsw * log(arg))
-                q += vjsw * cjsw * (1 - arg * sarg) / (1 - mjsw)
-                cap += cjsw * sarg
-            } else {
-                // (with the junction's F1, as ngspice has it)
-                let cjf2 = cjsw / f2Sidewall
-                q += cjsw * f1 + cjf2 * (f3Sidewall * (vd - fcvSidewall) + mjsw / (vjsw + vjsw) * (vd * vd - fcvSidewall * fcvSidewall))
-                cap += cjf2 * (f3Sidewall + mjsw * vd / vjsw)
-            }
+            let sidewall = sidewallCharge(vd)
+            q += sidewall.charge
+            cap += sidewall.capacitance
         }
         return (q, cap)
+    }
+
+    /// The sidewall's depletion charge at `vd` and its capacitance (kept out of `charge`, which every diode runs)
+    @inline(never) private func sidewallCharge(_ vd: Double) -> (charge: Double, capacitance: Double) {
+        if vd < fcvSidewall {
+            let arg = 1 - vd / vjsw
+            let sarg = exp(-mjsw * log(arg))
+            return (vjsw * cjsw * (1 - arg * sarg) / (1 - mjsw), cjsw * sarg)
+        }
+        // (with the junction's F1, as ngspice has it)
+        let cjf2 = cjsw / f2Sidewall
+        return (cjsw * f1 + cjf2 * (f3Sidewall * (vd - fcvSidewall) + mjsw / (vjsw + vjsw) * (vd * vd - fcvSidewall * fcvSidewall)),
+                cjf2 * (f3Sidewall + mjsw * vd / vjsw))
     }
 
     /// Newton-Raphson's step at the junction limited as SPICE limits it: in breakdown about the breakdown voltage

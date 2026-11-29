@@ -68,7 +68,7 @@ final class SpiceMOSFET {
     var hasSourceNode: Bool { rs > 0 }
     var hasBulkCharges: Bool { cbd > 0 || cbs > 0 || cbdsw > 0 || cbssw > 0 }
     var hasGateCharges: Bool { cgso > 0 || cgdo > 0 || cgbo > 0 || cox > 0 }
-    var hasCharges: Bool { hasBulkCharges || hasGateCharges }
+    @inline(__always) var hasCharges: Bool { hasBulkCharges || hasGateCharges }
 
     /// The internal nodes a MOSFET with these parameters has
     static func internalNodes(_ element: Element) -> Int {
@@ -201,7 +201,7 @@ final class SpiceMOSFET {
     func currents(vgs: Double, vds: Double, vbs: Double, gmin: Double) -> Currents {
         var r = Currents()
         let vbd = vbs - vds, vgd = vgs - vds
-        func junction(_ v: Double, _ saturation: Double) -> (Double, Double) {
+        @inline(__always) func junction(_ v: Double, _ saturation: Double) -> (Double, Double) {
             if v <= -3 * vt {
                 // (level 3 continues a reverse-biased junction's current with SPICE's cubic; levels 1 and 2 hold it)
                 guard level == 3 else { return (gmin * v - saturation, gmin) }

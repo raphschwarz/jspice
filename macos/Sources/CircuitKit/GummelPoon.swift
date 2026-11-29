@@ -51,6 +51,8 @@ final class GummelPoon {
     var substrateSaturation = 0.0, substrateVt = Simulator.thermalVoltage
     var cjs = 0.0, vjs = 0.75, mjs = 0.0
     var substrateCritical = 50.0
+    /// Whether it stores more than its three junction charges (its substrate's, its excess phase's states)
+    var hasMoreStates = false
     /// The junction voltages Newton-Raphson last stamped this transistor at, and its charges there (see `keep`): the
     /// only state the model holds, its own transistor's
     private var keptVbe = Double.nan, keptVbc = Double.nan
@@ -62,7 +64,7 @@ final class GummelPoon {
     var hasCollectorNode: Bool { rc > 0 }
     var hasEmitterNode: Bool { re > 0 }
     /// The base resistance falls with the base current (RBM differs from RB): stamped at every iteration
-    var baseModulated: Bool { rb > 0 && rbm != rb }
+    @inline(__always) var baseModulated: Bool { rb > 0 && rbm != rb }
     var hasCharges: Bool { cje > 0 || cjcInner > 0 || cjcOuter > 0 || tf > 0 || tr > 0 || cjs > 0 }
 
     /// Whether a transistor with these parameters has a substrate junction: ISS or CJS given, or its substrate a
@@ -176,6 +178,7 @@ final class GummelPoon {
         mjs = min(max(p("mjs"), 0), 0.999)
         (cjs, vjs) = atTemperature(max(p("cjs"), 0), max(p("vjs"), 0.01), mjs)
         substrateCritical = substrateSaturation > 0 ? vt * log(vt / (sqrt(2) * substrateSaturation)) : 50
+        hasMoreStates = cjs > 0 || excessPhaseTime > 0
     }
 
     /// The substrate junction's current at `vsub` (the substrate above the collector, or the base, in the junction's

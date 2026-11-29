@@ -4134,24 +4134,9 @@ public final class Simulator {
         typealias Flow = (i: Double, be: Double, bc: Double, bx: Double)
         // the collector's current, its slope in vbe (gm + go) and its output conductance
         var (cc, gmo, go) = (r.cc, r.gm + r.go, r.go)
-        if g.excessPhaseTime > 0 && !linearising {
-            // excess phase (bjtload.c's, Weil's approximation): the forward current u = cbe / qb reaches the collector
-            // through a second-order Bessel filter of delay td, td² y'' + 3 td y' + 3 y = 3 u. Its two states are kept
-            // as charges with the junctions' (td y, and td times that one's rate), and integrated as they are, so
-            // that this substep's y is a part of u (arg3) and a part of the states' histories; at DC y is u.
-            let td = g.excessPhaseTime
-            let k = Self.chargeSlots * i
-            let d = a0 / h
-            let h1 = (a1 * junctionCharge[k + 4] + a2 * junctionChargePrevious[k + 4]) / h
-            let h2 = (a1 * junctionCharge[k + 5] + a2 * junctionChargePrevious[k + 5]) / (h * td)
-            let denominator = td * td * d * d + 3 * td * d + 3
-            let history = -((td * d + 3) * h1 + td * h2) / denominator
-            // (what of the forward current has not arrived yet)
-            let shortfall = (1 - 3 / denominator) / r.qb
-            cc += history - shortfall * r.cbe
-            go -= shortfall * r.cbe * r.dqbdvc / r.qb
-            gmo -= shortfall * (r.gbe - r.cbe * r.dqbdve / r.qb)
-        }
+        // (the effects a card may have beside the rest, each in a function of its own: kept out of this one, which
+        // every transistor of every circuit runs at every iteration)
+        if g.excessPhaseTime > 0 && !linearising { delayForExcessPhase(i, g, r, &cc, &gmo, &go) }
         var cp: Flow = (cc, gmo, -go - r.gmu, 0)
         var bp: Flow = (r.cb, r.gpi, r.gmu, 0)
         var ep: Flow = (-cc - r.cb, -gmo - r.gpi, go, 0)
@@ -4243,22 +4228,60 @@ public final class Simulator {
                 stampConductance(matrix, m, n.b, n.bp, r.gx)
             }
         }
-        if g.hasSubstrate {
-            // the substrate junction, from the substrate to the collector (or a lateral transistor's base), in its
-            // own polarity, with its depletion charge
-            let t = g.substratePolarity
-            let vsub = limitJunction(t * (voltage(n.sub) - voltage(n.sc)), old: limitedVoltage3[i], nvt: vt, critical: g.substrateCritical)
-            limitedVoltage3[i] = vsub
-            var (csub, gsub) = g.substrate(vsub, gmin: Self.junctionGmin)
-            if charged && g.cjs > 0 {
-                let (q, capacitance) = g.substrateCharge(vsub)
-                let k = Self.chargeSlots * i + 3
-                csub += (a0 * q + a1 * junctionCharge[k] + a2 * junctionChargePrevious[k]) / h
-                gsub += a0 * capacitance / h
-            }
-            stampConductance(matrix, m, n.sub, n.sc, gsub)
-            stampCurrent(rhs, n.sub, n.sc, t * (csub - gsub * vsub))
+        if g.hasSubstrate { stampSubstrate(i, g, n, charged, matrix, rhs, m) }
+    }
+
+    /// A transistor's excess phase (bjtload.c's, Weil's approximation): the forward current u = cbe / qb reaches the
+    /// collector through a second-order Bessel filter of delay td, td² y'' + 3 td y' + 3 y = 3 u. Its two states are
+    /// kept as charges with the junctions' (td y, and td times that one's rate), and integrated as they are, so that
+    /// this substep's y is a part of u (arg3) and a part of the states' histories; at DC y is u. The collector's current
+    /// `cc`, its slope in vbe `gmo` and its output conductance `go` are changed accordingly.
+    @inline(never) private func delayForExcessPhase(_ i: Int, _ g: GummelPoon, _ r: GummelPoon.Currents,
+                                                    _ cc: inout Double, _ gmo: inout Double, _ go: inout Double) {
+        let td = g.excessPhaseTime
+        let k = Self.chargeSlots * i
+        let d = a0 / h
+        let h1 = (a1 * junctionCharge[k + 4] + a2 * junctionChargePrevious[k + 4]) / h
+        let h2 = (a1 * junctionCharge[k + 5] + a2 * junctionChargePrevious[k + 5]) / (h * td)
+        let denominator = td * td * d * d + 3 * td * d + 3
+        let history = -((td * d + 3) * h1 + td * h2) / denominator
+        // (what of the forward current has not arrived yet)
+        let shortfall = (1 - 3 / denominator) / r.qb
+        cc += history - shortfall * r.cbe
+        go -= shortfall * r.cbe * r.dqbdvc / r.qb
+        gmo -= shortfall * (r.gbe - r.cbe * r.dqbdve / r.qb)
+    }
+
+    /// A transistor's excess phase's two states where the substep ends (see `delayForExcessPhase`): td y, and td times
+    /// its rate
+    @inline(never) private func excessPhaseStates(_ i: Int, _ g: GummelPoon) -> (Double, Double) {
+        let td = g.excessPhaseTime
+        let r = g.currents(vbe: limitedVoltage[i], vbc: limitedVoltage2[i], gmin: Self.junctionGmin)
+        let k = Self.chargeSlots * i
+        let d = a0 / h
+        let h1 = (a1 * junctionCharge[k + 4] + a2 * junctionChargePrevious[k + 4]) / h
+        let h2 = (a1 * junctionCharge[k + 5] + a2 * junctionChargePrevious[k + 5]) / (h * td)
+        let denominator = td * td * d * d + 3 * td * d + 3
+        let y = (3 * r.cbe / r.qb - (td * d + 3) * h1 - td * h2) / denominator
+        return (td * y, td * (d * td * y + h1))
+    }
+
+    /// A transistor's substrate junction, from the substrate to the collector (or a lateral transistor's base), in its
+    /// own polarity, with its depletion charge
+    @inline(never) private func stampSubstrate(_ i: Int, _ g: GummelPoon, _ n: BipolarNodes, _ charged: Bool,
+                                               _ matrix: Entries, _ rhs: Entries, _ m: Int) {
+        let t = g.substratePolarity
+        let vsub = limitJunction(t * (voltage(n.sub) - voltage(n.sc)), old: limitedVoltage3[i], nvt: vt, critical: g.substrateCritical)
+        limitedVoltage3[i] = vsub
+        var (csub, gsub) = g.substrate(vsub, gmin: Self.junctionGmin)
+        if charged && g.cjs > 0 {
+            let (q, capacitance) = g.substrateCharge(vsub)
+            let k = Self.chargeSlots * i + 3
+            csub += (a0 * q + a1 * junctionCharge[k] + a2 * junctionChargePrevious[k]) / h
+            gsub += a0 * capacitance / h
         }
+        stampConductance(matrix, m, n.sub, n.sc, gsub)
+        stampCurrent(rhs, n.sub, n.sc, t * (csub - gsub * vsub))
     }
 
     /// Whether a transistor's slots (see `bipolarSlots`) serve the present plan, working them out from the slot map if
@@ -5756,29 +5779,23 @@ public final class Simulator {
     @inline(__always) private func forEachStoredCharge(_ i: Int, _ nodes: NodeList, _ body: (Int, Double) -> Void) {
         switch kinds[i] {
         case .npn, .pnp:
-            let q = bipolarRefs[i]._withUnsafeGuaranteedRef { (g: GummelPoon) -> (qbe: Double, qbc: Double, qbx: Double) in
+            // (through the unretained reference, as the transistor's stamp: this runs for every transistor at every
+            // substep)
+            bipolarRefs[i]._withUnsafeGuaranteedRef { (g: GummelPoon) in
                 let n = Self.bipolarNodes({ nodes[$0] }, g)
                 let p: Double = kinds[i] == .npn ? 1 : -1
                 // (as the last iteration stamped them: kept then)
-                return g.storedCharges(vbe: limitedVoltage[i], vbc: limitedVoltage2[i], vbx: p * (voltage(n.b) - voltage(n.cp)))
-            }
-            body(0, q.qbe)
-            body(1, q.qbc)
-            body(2, q.qbx)
-            let g = bipolar[i]
-            if g.cjs > 0 { body(3, g.substrateCharge(limitedVoltage3[i]).charge) }
-            if g.excessPhaseTime > 0 {
-                // the excess phase's two states where the substep ends (see `stampBipolar`): td y, and td times its rate
-                let td = g.excessPhaseTime
-                let r = g.currents(vbe: limitedVoltage[i], vbc: limitedVoltage2[i], gmin: Self.junctionGmin)
-                let k = Self.chargeSlots * i
-                let d = a0 / h
-                let h1 = (a1 * junctionCharge[k + 4] + a2 * junctionChargePrevious[k + 4]) / h
-                let h2 = (a1 * junctionCharge[k + 5] + a2 * junctionChargePrevious[k + 5]) / (h * td)
-                let denominator = td * td * d * d + 3 * td * d + 3
-                let y = (3 * r.cbe / r.qb - (td * d + 3) * h1 - td * h2) / denominator
-                body(4, td * y)
-                body(5, td * (d * td * y + h1))
+                let q = g.storedCharges(vbe: limitedVoltage[i], vbc: limitedVoltage2[i], vbx: p * (voltage(n.b) - voltage(n.cp)))
+                body(0, q.qbe)
+                body(1, q.qbc)
+                body(2, q.qbx)
+                guard g.hasMoreStates else { return }
+                if g.cjs > 0 { body(3, g.substrateCharge(limitedVoltage3[i]).charge) }
+                if g.excessPhaseTime > 0 {
+                    let (delayed, rate) = excessPhaseStates(i, g)
+                    body(4, delayed)
+                    body(5, rate)
+                }
             }
         case .diode, .led, .zener:
             body(0, junctionChargeAndCapacitance(i, slot: 0, limitedVoltage[i]).charge)
