@@ -411,7 +411,15 @@ final class ZoneEditingTests: XCTestCase {
                     // (a drag that leaves a contour fewer than three corners apart, dropped: KiCad's point editor keeps
                     // such an outline as dragged, its corners on each other (RemoveNullSegmentsIfPolygonSurvives), and
                     // reads it back with them merged, an outline its zone keeps nothing of; not the editing compared)
-                    if last.contains(where: { c in Set(c.map { [BoardWorld.iu($0.x), BoardWorld.iu($0.y)] }).count < 3 }) {
+                    // (nor one that leaves two corners of a contour on each other, apart: KiCad keeps both in the
+                    // outline it edits on, where the port, reading its outline back, merges them once a corner taken
+                    // away between them makes them neighbours, and the plan of KiCad's edits would be another's)
+                    func repeatsCorner(_ c: [KiCadPoint]) -> Bool {
+                        var pts = c.map { [BoardWorld.iu($0.x), BoardWorld.iu($0.y)] }
+                        pts = pts.enumerated().filter { $0.element != pts[($0.offset + 1) % pts.count] }.map(\.element)
+                        return Set(pts).count < pts.count
+                    }
+                    if last.contains(where: { c in Set(c.map { [BoardWorld.iu($0.x), BoardWorld.iu($0.y)] }).count < 3 || repeatsCorner(c) }) {
                         session.cancelZoneDrag()
                         collapsed += 1
                         continue
@@ -532,7 +540,7 @@ final class ZoneEditingTests: XCTestCase {
         }
         let (fillSummary, fillDifferences) = try FillTests.compare(written)
         let (drcSummary, _, drcDifferences) = try DRCTests.compare(written)
-        print("ZoneEditingTests: \(written.count) boards, \(edits) changes (\(refused) refused as KiCad refuses them, \(crossings) corners dragged across their outlines, \(collapsed) drags that left an outline no area dropped); KiCad read \(zonesRead) zones as edited, "
+        print("ZoneEditingTests: \(written.count) boards, \(edits) changes (\(refused) refused as KiCad refuses them, \(crossings) corners dragged across their outlines, \(collapsed) drags that left an outline no area or two corners on each other dropped); KiCad read \(zonesRead) zones as edited, "
               + "wrote \(zonesWritten) as the port does; fills: \(fillSummary); DRC: \(drcSummary)")
         XCTAssertGreaterThan(edits, 0)
         XCTAssertTrue(fillDifferences.isEmpty, "\(fillDifferences.count) fills differ from KiCad's:\n" + fillDifferences.prefix(30).joined(separator: "\n"))
