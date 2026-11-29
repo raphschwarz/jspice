@@ -96,6 +96,7 @@ public struct BoardDRC {
         "track_dangling": "warning", "via_dangling": "warning", "copper_sliver": "warning", "isolated_copper": "warning",
         "padstack": "warning", "connection_width": "warning", "track_not_centered_on_via": "ignore",
         "silk_overlap": "warning", "silk_over_copper": "warning", "silk_edge_clearance": "warning",
+        "text_height": "warning", "text_thickness": "warning",
     ]
 
     /// The checks' titles (DRC_ITEM's error texts)
@@ -113,6 +114,7 @@ public struct BoardDRC {
         "solder_mask_bridge": "Front solder mask aperture bridges items with different nets",
         "isolated_copper": "Isolated copper fill", "starved_thermal": "Thermal relief connection to zone incomplete",
         "silk_overlap": "Silkscreen clearance", "silk_over_copper": "Silkscreen clipped by solder mask",
+        "text_height": "Text height out of range", "text_thickness": "Text thickness out of range",
         "silk_edge_clearance": "Silkscreen clipped by board edge", "assertion_failure": "Assertion failure",
     ]
 
@@ -169,7 +171,7 @@ public struct BoardDRC {
         let followed: Set<DRCConstraintType> = [.clearance, .holeClearance, .edgeClearance, .trackWidth, .viaDiameter, .holeSize,
                                                 .annularWidth, .holeToHole, .disallow, .assertion, .courtyardClearance,
                                                 .silkClearance, .zoneConnection, .thermalReliefGap, .thermalSpokeWidth,
-                                                .minResolvedSpokes]
+                                                .minResolvedSpokes, .textHeight, .textThickness]
         return Set(types.subtracting(followed).map { "the \($0.keyword) constraint" })
     }
 
@@ -324,6 +326,7 @@ public struct BoardDRC {
         checkSilkToMask(&out, items)
         checkSolderMask(&out, copper)
         checkSilkClearances(&out, items, outline)
+        checkTextDimensions(&out, copper, items)
         checkConnectivity(&out, copper, connectivity)
         checkZoneConnections(&out, copper, connectivity)
         checkSlivers(&out, copper)

@@ -51,6 +51,8 @@ extension BoardDRC {
         /// A track's or via's solder mask expansion (GetSolderMaskExpansion)
         var maskExpansion = 0
         var strokes: TextStrokes?
+        /// A text's size (EDA_TEXT::GetTextSize: its width and its height)
+        var textSize: IPoint?
         var fillChains: [String: [LineChain]] = [:]
 
         init(kind: Kind, uuid: String) { (self.kind, self.uuid) = (kind, uuid) }
@@ -280,6 +282,7 @@ extension BoardDRC {
         item.bbox = t.boundingBox
         item.center = t.boundingBox.center
         item.strokes = t
+        item.textSize = (try? BoardText(node, footprint: fp))?.attributes.size
         return item
     }
 

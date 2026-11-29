@@ -333,6 +333,12 @@ enum RuleProperties {
                      reader: { item, _ in .int(item.zonePriority) }))
         add(Property(name: "Net Class", type: .string, isEnum: false, optional: false,
                      kinds: [.track, .arc, .via, .pad, .zone, .shape], reader: { item, _ in .string(item.netClass.name) }))
+        // BOARD_CONNECTED_ITEM's Net: its net's code, a number (PROPERTY_ENUM<BOARD_CONNECTED_ITEM, int>, which a
+        // condition reads as an int; 0 for no net). The port's codes are its own, in the order the board's file
+        // first names its nets: two items' nets compare as KiCad's do (A.Net == B.Net, A.Net != B.Net), which is
+        // what rules ask of them; a net's code against a number written in a rule need not.
+        add(Property(name: "Net", type: .numeric, isEnum: false, optional: false,
+                     kinds: [.track, .arc, .via, .pad, .zone, .shape], reader: { item, _ in .int(max(item.netCode, 0)) }))
         return m
     }()
 

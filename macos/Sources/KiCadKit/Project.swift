@@ -81,10 +81,13 @@ public enum KiCadProject {
         var block: [SExprConvertible] = [SExpr("title", title), SExpr("date", stamp), SExpr("rev", revision)]
         if !company.isEmpty { block.append(SExpr("company", company)) }
         root.insert(SExpr("title_block", block), after: ["paper"])
-        // inner layers between F.Cu and B.Cu, numbered as KiCad numbers them (In1.Cu is 4, In2.Cu 6…)
+        // inner layers between F.Cu and B.Cu, numbered as KiCad numbers them (In1.Cu is 4, In2.Cu 6…): KiCad reads
+        // the copper layers front to back and takes the last of them for B.Cu whatever its name, so after B.Cu an
+        // inner layer would be read as the back one, and the board as a layer short
         if copperLayers > 2, let layers = root["layers"] {
             let inner = (1...(copperLayers - 2)).map { n in SExpr(list: [SExpr(symbol: String(2 + 2 * n)), SExpr(string: "In\(n).Cu"), SExpr(symbol: "signal")]) }
-            layers.items.insert(contentsOf: inner, at: 3)
+            let back = layers.items.firstIndex { $0.isList && $0.text(at: 0) == "B.Cu" } ?? min(2, layers.items.count)
+            layers.items.insert(contentsOf: inner, at: back)
         }
         return KiCadBoard(root)
     }

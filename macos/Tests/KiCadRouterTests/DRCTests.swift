@@ -42,7 +42,8 @@ final class DRCTests: XCTestCase {
                                        "courtyards_overlap", "missing_courtyard", "malformed_courtyard", "pth_inside_courtyard",
                                        "npth_inside_courtyard", "solder_mask_bridge", "isolated_copper", "starved_thermal",
                                        "invalid_outline", "zones_intersect", "copper_sliver", "silk_overlap",
-                                       "silk_over_copper", "silk_edge_clearance", "assertion_failure"]
+                                       "silk_over_copper", "silk_edge_clearance", "assertion_failure", "text_height",
+                                       "text_thickness"]
 
     func testViolationsAsKiCadFindsThem() throws {
         // (DRC_DISALLOW_BY_ENGINE: the keepout check by the rules engine, as it goes with the user's disallow rules, on

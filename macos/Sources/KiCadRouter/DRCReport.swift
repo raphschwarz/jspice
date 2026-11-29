@@ -12,8 +12,8 @@ import KiCadKit
 extension BoardDRC: @unchecked Sendable {}
 
 extension BoardDRC {
-    /// The checks BoardDRC makes, by KiCad's keys: the rest of KiCad's (texts' sizes, footprints against
-    /// their libraries, zones' own checks, the schematic's) it leaves to kicad-cli
+    /// The checks BoardDRC makes, by KiCad's keys: the rest of KiCad's (footprints against their libraries,
+    /// zones' own checks, the schematic's) it leaves to kicad-cli
     public static let checksMade: [String] = [
         "track_width", "via_diameter", "drill_out_of_range", "microvia_drill_out_of_range", "annular_width", "hole_to_hole",
         "holes_co_located", "clearance", "hole_clearance", "shorting_items", "tracks_crossing", "copper_edge_clearance",
@@ -21,6 +21,7 @@ extension BoardDRC {
         "courtyards_overlap", "missing_courtyard", "malformed_courtyard", "pth_inside_courtyard", "npth_inside_courtyard",
         "solder_mask_bridge", "isolated_copper", "starved_thermal",
         "invalid_outline", "zones_intersect", "copper_sliver", "silk_overlap", "silk_over_copper", "silk_edge_clearance",
+        "text_height", "text_thickness",
     ]
 
     /// The check as KiCad's report gives it: the violations, and the connections still to make apart, each item

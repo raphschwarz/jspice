@@ -929,6 +929,13 @@ are under KiCad's license, the GNU General Public License version 3 or later (se
   defines them for the same reason). A calculation that does not end (`COUPLED_MICROSTRIP::synth_width`'s Newton's
   method has no limit to its rounds) is stopped after two seconds and written as `"hang"`. The router tests'
   fixture, `kicad-transline.json`, is `kicad-transline 60`.
+- `fablimits.py`: KiCad's own reading of boards whose rules are a board house's limits (KiCadKit's
+  `FabricationLimits`, applied to a project's constraints and its rules file), for `FabricationLimitsTests`:
+  `fablimits.py check BOARD.kicad_pcb...` gives each board's Board Setup constraints as KiCad's `pcbnew` reads them
+  from its project (`board.GetDesignSettings()`, in nanometres) and its copper layers, as JSON, and writes kicad-cli's
+  design rules check of it beside it (`BOARD.drc`, as `drc.py` does). kicad-cli says nothing of a rules file it
+  cannot read, so that it took a board's rules is known by what it finds: the tests' boards have something to break
+  each rule.
 - `patch.py`: the changes `build.sh` makes to KiCad's router before building it, so it answers the same each
   run and runs on items with no board item behind them: obstacles met at the same place are ordered by when their
   items were made rather than by their addresses in memory; a node's items go into a branch, and a branch's changes
