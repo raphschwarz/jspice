@@ -294,6 +294,12 @@ extension BoardDRC {
         let names = Dictionary(uniqueKeysWithValues: world.layerIndex.map { ($0.value, $0.key) })
         func kiLayer(_ l: Int) -> Int { l < 0 ? KiLayer.undefined : KiLayer.fromRouter(l, copperLayers: world.copperLayers) }
         let netName = { (net: NetHandle?) -> String in net.flatMap { world.netNames[$0] } ?? "" }
+        // (the footprint each footprint's drawing and text is in, by its uuid: the parent of the PCB_SHAPE or PCB_TEXT
+        // the router's item was made of, which a rule's A.Reference or memberOfFootprint reads)
+        var footprintOf: [String: Int] = [:]
+        for (i, fp) in board.root.all("footprint").enumerated() {
+            for child in fp.items { if let uuid = child.value("uuid"), footprintOf[uuid] == nil { footprintOf[uuid] = i } }
+        }
         return RouterRules(engine: ruleState.engine, copperLayers: world.copperLayers, maxError: settings.maxError,
                            boardLayer: kiLayer,
                            net: { net in
@@ -305,6 +311,7 @@ extension BoardDRC {
                                if let uuid = w.source, let c = byUUID[uuid] { return self.ruleItem(c, copper) }
                                // (a drawing on the board's edge, or a text: its layer and shape)
                                let r = RuleItem(w.kind == .text ? .text : .shape, uuid: w.source ?? "")
+                               r.parentFootprint = w.source.flatMap { footprintOf[$0] }.map { self.ruleState.footprints[$0] }
                                r.layer = w.kind == .edge ? KiLayer.edgeCuts : names[w.layers.start].flatMap(KiLayer.id) ?? KiLayer.undefined
                                r.layerSet = KiLayerSet([r.layer])
                                r.isOnCopper = w.copper
