@@ -131,6 +131,12 @@ public struct KiCadFabrication: Sendable {
         public var step: URL?
         public var render: URL?
         public var drc: DRCReport?
+
+        public init(folder: URL, zip: URL? = nil, gerbers: [URL] = [], drill: [URL] = [], positions: URL? = nil, bom: URL? = nil,
+                    step: URL? = nil, render: URL? = nil, drc: DRCReport? = nil) {
+            (self.folder, self.zip, self.gerbers, self.drill) = (folder, zip, gerbers, drill)
+            (self.positions, self.bom, self.step, self.render, self.drc) = (positions, bom, step, render, drc)
+        }
     }
 
     /// The layers a board house needs: the copper layers the board has, mask, silkscreen, paste and the edge
