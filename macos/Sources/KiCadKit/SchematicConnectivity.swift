@@ -303,6 +303,8 @@ public final class KiCadSchematicGraph {
     var nodesOfSheet: [[Node]] = []
     /// Each sheet path's parent's index (-1 for the root) and the index among the parent's screen's sheets of the sheet it shows
     var parents: [(parent: Int, sheet: Int)] = []
+    /// The sheet paths in the order of their making, depth first (SCHEMATIC::BuildUnorderedSheetList), by index
+    var unorderedSheets: [Int] = []
 
     public let project: KiCadSchematicProject
 
@@ -449,6 +451,7 @@ public final class KiCadSchematicGraph {
         for (new, old) in order.enumerated() { place[old] = new }
         sheets = order.map { list[$0].path }
         parents = order.map { (list[$0].parent < 0 ? -1 : place[list[$0].parent], list[$0].sheet) }
+        unorderedSheets = list.indices.map { place[$0] }
         nodesOfSheet = Array(repeating: [], count: sheets.count)
     }
 
