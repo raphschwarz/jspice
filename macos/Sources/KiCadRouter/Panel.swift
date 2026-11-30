@@ -278,6 +278,31 @@ public enum Panel {
         return nil
     }
 
+    /// A footprint's groups in the order KiCad's writer puts them (PCB_IO_KICAD_SEXPR::format of a footprint, a set
+    /// of them by PCB_GROUP::ptr_cmp, BOARD_ITEM's): by their layers (PCB_GROUP::GetLayerSet, its members' together,
+    /// as LSET::Seq lists them), then by their ids, which a copy's new ids can put in another order (`tie`: what
+    /// orders two on the same layers instead of their ids)
+    static func sortGroups(_ footprint: SExpr, tie: ((SExpr) -> String)? = nil) {
+        let slots = footprint.items.indices.filter { footprint.items[$0].head == "group" }
+        guard slots.count > 1 else { return }
+        var byID: [String: SExpr] = [:]
+        for child in footprint.items { if let uuid = child.value("uuid") { byID[uuid] = child } }
+        func layers(_ node: SExpr, _ depth: Int = 0) -> KiLayerSet {
+            guard node.head == "group" else { return BoardDRC.kiLayerSet(node) }
+            var set = KiLayerSet()
+            guard depth < 16 else { return set }
+            for id in BoardItems.members(node) { if let m = byID[id] { set = set.union(layers(m, depth + 1)) } }
+            return set
+        }
+        let keyed = slots.map { (node: footprint.items[$0], seq: layers(footprint.items[$0]).layers,
+                                 uuid: tie?(footprint.items[$0]) ?? footprint.items[$0].value("uuid") ?? "") }
+        let sorted = keyed.sorted { a, b in
+            if a.seq != b.seq { return a.seq.lexicographicallyPrecedes(b.seq) }
+            return a.uuid < b.uuid
+        }
+        for (slot, entry) in zip(slots, sorted) { footprint.items[slot] = entry.node }
+    }
+
     /// The board's items appended as KiCad appends a board's (each a copy with ids of its own, the groups' members by
     /// their new ids, the nets by their names as `panel` writes them; a footprint's link to its symbol kept, as
     /// placeBoardItems keeps it for items of the board itself, which an appended board's are), and their ids by the
@@ -297,7 +322,12 @@ public enum Panel {
                 n.items[1] = SExpr(string: new)
             }
         }
-        for item in items where item.head == "group" || item.head == "generated" { BoardItems.remapMembers(item, ids) }
+        // (a footprint's own groups too: the parser's resolveGroups looks every group's members up, a footprint's
+        // among them, by the ids m_resetKIIDMap gave them)
+        for item in items {
+            item.walk { n in if n.head == "group" || n.head == "generated" { BoardItems.remapMembers(n, ids) } }
+            if item.head == "footprint" { sortGroups(item) }
+        }
         let renumber = source.board !== panel && (source.board.numbersNets || panel.numbersNets)
         for item in items {
             guard renumber else { continue }
