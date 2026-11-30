@@ -49,11 +49,14 @@ final class PanelTests: XCTestCase {
             // (a footprint's groups on the same layers in the order of their contents, not of their ids: KiCad's
             // writer orders them by their ids, which are new and random in each copy, its grid's and the port's alike)
             if copy.head == "footprint" {
-                Panel.sortGroups(copy, tie: { group in
-                    let g = group.copy()
+                let stripped = { (node: SExpr) -> String in
+                    let g = node.copy()
                     strip(g)
                     return g.compact
-                })
+                }
+                Panel.sortGroups(copy, tie: stripped)
+                // (and its pads nothing but their ids tells apart, likewise)
+                Panel.sortPads(copy, tie: stripped)
             }
             strip(copy)
             out.append((uuid, item.head ?? "", copy.compact))
@@ -667,7 +670,30 @@ final class PanelTests: XCTestCase {
             }
             ruled.append(file)
         }
-        try timed("kicad-cli drc") { _ = try ZoneEditingTests.run("drc.py", [panel.path] + ruled.map(\.path)) }
+        // (and each copy's board with the copy's own ids: what KiCad's DRC of a board finds goes by its items' ids in
+        // places, kicad-cli finding more or fewer clearances on one board with only its ids made new, so a copy is
+        // compared with its board as it is with the copy's ids)
+        var copyBoards: [URL] = []
+        for (n, copy) in result.copies.enumerated() {
+            let b = try KiCadBoard.read(ruled[copy.source])
+            for item in b.root.items {
+                item.walk { node in
+                    if node.head == "uuid", let old = node.text(at: 0), let new = copy.ids[old] { node.items[1] = SExpr(string: new) }
+                    if node.head == "members" {
+                        node.items = [node.items[0]] + node.items.dropFirst().map { m in copy.ids[m.text].map { SExpr(string: $0) } ?? m }
+                    }
+                }
+            }
+            let file = panel.deletingLastPathComponent().appendingPathComponent("copy-\(n + 1).kicad_pcb")
+            try b.write(to: file)
+            for ext in ["kicad_pro", "kicad_dru"] {
+                let from = board.deletingPathExtension().appendingPathExtension(ext), to = file.deletingPathExtension().appendingPathExtension(ext)
+                try? fm.removeItem(at: to)
+                if fm.fileExists(atPath: from.path) { try fm.copyItem(at: from, to: to) }
+            }
+            copyBoards.append(file)
+        }
+        try timed("kicad-cli drc") { _ = try ZoneEditingTests.run("drc.py", [panel.path] + ruled.map(\.path) + copyBoards.map(\.path)) }
         guard fm.fileExists(atPath: base.appendingPathExtension("drc").path) else {
             differ("no DRC report of kicad-cli's")
             return
@@ -702,7 +728,7 @@ final class PanelTests: XCTestCase {
             }
         }
         for difference in drcLeft.prefix(8) { differ("DRC: " + difference) }
-        try perCopy(panel: panel, boards: ruled, result: result, suffixes: suffixes, renetted: renetted, tally: &tally, differ: differ)
+        try perCopy(panel: panel, boards: ruled, copyBoards: copyBoards, result: result, suffixes: suffixes, renetted: renetted, tally: &tally, differ: differ)
 
         // the zones' fills
         if ours.zones.contains(where: { !$0.isRuleArea }) {
@@ -760,8 +786,8 @@ final class PanelTests: XCTestCase {
     /// The checks whose violations name the board's own edge drawings, which a panel's outline takes in
     static let edgeChecks: Set<String> = ["copper_edge_clearance", "silk_edge_clearance", "invalid_outline"]
 
-    /// kicad-cli's DRC of the panel against its DRC of the boards (the second board's by the first's rules, the
-    /// panel's): a violation between items of one copy is one the board has between the same items, in the same words
+    /// kicad-cli's DRC of the panel against its DRC of the boards, each copy's with the copy's own ids (the second
+    /// board's by the first's rules, the panel's): a violation between items of one copy is one the board has between the same items, in the same words
     /// (the items and the two nets of a short in any order), and each copy has all of its board's; those of the
     /// board's edge drawings aside (which the panel's outline takes in, cuts and adds to), and the missing connections
     /// (the copies' nets are one net each); a violation of no item (a copper sliver) by how many the panel has. What
@@ -791,12 +817,12 @@ final class PanelTests: XCTestCase {
     /// - the suffix taken out of the rules' words ("footprint U12.1 clearance").
     ///
     /// What is left is between copies, or with the panel's own
-    static func perCopy(panel: URL, boards: [URL], result: PanelResult, suffixes: [String], renetted: Set<String>,
+    static func perCopy(panel: URL, boards: [URL], copyBoards: [URL], result: PanelResult, suffixes: [String], renetted: Set<String>,
                         tally: inout Tally, differ: (String) -> Void) throws {
         func read(_ file: URL) throws -> KiCadFabrication.DRCReport {
             try KiCadFabrication.parseDRC(Data(contentsOf: file.deletingPathExtension().appendingPathExtension("drc")))
         }
-        let ours = try read(panel), theirReports = try boards.map(read)
+        let ours = try read(panel), theirReports = try boards.map(read), copyReports = try copyBoards.map(read)
         var owner: [String: (copy: Int, id: String)] = [:]
         for (n, copy) in result.copies.enumerated() { for (old, new) in copy.ids { owner[new] = (n, old) } }
         tally.unconnectedPanel += ours.unconnected.count
@@ -820,7 +846,7 @@ final class PanelTests: XCTestCase {
         let copper: Set<String> = ["clearance", "shorting_items", "tracks_crossing", "hole_clearance"]
         let silk: Set<String> = ["silk_overlap", "silk_over_copper", "silk_edge_clearance", "text_height", "text_thickness"]
         var capped = Set<String>()
-        for report in [ours] + theirReports {
+        for report in [ours] + theirReports + copyReports {
             for (type, n) in Dictionary(report.violations.map { ($0.type, 1) }, uniquingKeysWith: +) where n >= BoardDRC.errorLimit(type) {
                 capped.insert(type)
             }
@@ -847,15 +873,15 @@ final class PanelTests: XCTestCase {
                 if copper.contains(v.type) { for o in owners { if let o { meetsOthers[o.copy].insert(o.id) } } }
             }
         }
+        // (each copy's board's, with the copy's ids, by the board's ids)
         var theirs: [[Found]] = []
         var theirItemless: [String: Int] = [:]
-        for (b, report) in theirReports.enumerated() {
+        for report in copyReports {
             let kept = report.violations.filter { !edgeChecks.contains($0.type) && !capped.contains($0.type) }
-            theirs.append(kept.filter { !$0.items.isEmpty }.map { found($0, $0.items.map(\.uuid)) })
-            let n = result.copies.filter { $0.source == b }.count
-            for v in kept where v.items.isEmpty && n > 0 { theirItemless[v.type, default: 0] += n }
-            tally.edgeSource += n * report.violations.filter { edgeChecks.contains($0.type) }.count
-            tally.unconnectedSource += n * report.unconnected.count
+            theirs.append(kept.filter { !$0.items.isEmpty }.map { found($0, $0.items.map { owner[$0.uuid]?.id ?? $0.uuid }) })
+            for v in kept where v.items.isEmpty { theirItemless[v.type, default: 0] += 1 }
+            tally.edgeSource += report.violations.filter { edgeChecks.contains($0.type) }.count
+            tally.unconnectedSource += report.unconnected.count
         }
         if itemless != theirItemless { differ("violations of no item: the panel's \(itemless), its copies' boards' \(theirItemless)") }
         tally.itemless += itemless.values.reduce(0, +)
@@ -887,7 +913,7 @@ final class PanelTests: XCTestCase {
                     return true
                 }
             }
-            let board = theirs[copy.source]
+            let board = theirs[n]
             var missing = minus(board, inside[n]), extra = minus(inside[n], board)
             func reordered(_ f: Found, among others: [Found]) -> Bool {
                 copper.contains(f.type) && (!meetsOthers[n].isDisjoint(with: f.ids)

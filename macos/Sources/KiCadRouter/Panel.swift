@@ -303,6 +303,31 @@ public enum Panel {
         for (slot, entry) in zip(slots, sorted) { footprint.items[slot] = entry.node }
     }
 
+    /// A footprint's pads in the order KiCad writes them where nothing but their ids tells two apart
+    /// (FOOTPRINT::cmp_pads: by number, place in the footprint, size and shape, layers, then id): a run of such pads,
+    /// in KiCad's order by their old ids, put in order by the copy's new ids (`tie`: what orders them instead)
+    static func sortPads(_ footprint: SExpr, tie: ((SExpr) -> String)? = nil) {
+        let slots = footprint.items.indices.filter { footprint.items[$0].head == "pad" }
+        guard slots.count > 1 else { return }
+        func key(_ pad: SExpr) -> String {
+            let at = pad["at"]
+            return [pad.text(at: 0) ?? "", pad.text(at: 2) ?? "", "\(at?.number(at: 0) ?? 0) \(at?.number(at: 1) ?? 0)",
+                    pad["size"]?.compact ?? "", pad["layers"]?.compact ?? "", pad["padstack"]?.compact ?? ""].joined(separator: "|")
+        }
+        var i = 0
+        while i < slots.count {
+            let k = key(footprint.items[slots[i]])
+            var j = i + 1
+            while j < slots.count && key(footprint.items[slots[j]]) == k { j += 1 }
+            if j - i > 1 {
+                let run = Array(slots[i..<j])
+                let sorted = run.map { footprint.items[$0] }.sorted { (tie?($0) ?? $0.value("uuid") ?? "") < (tie?($1) ?? $1.value("uuid") ?? "") }
+                for (slot, node) in zip(run, sorted) { footprint.items[slot] = node }
+            }
+            i = j
+        }
+    }
+
     /// The board's items appended as KiCad appends a board's (each a copy with ids of its own, the groups' members by
     /// their new ids, the nets by their names as `panel` writes them; a footprint's link to its symbol kept, as
     /// placeBoardItems keeps it for items of the board itself, which an appended board's are), and their ids by the
@@ -326,7 +351,10 @@ public enum Panel {
         // among them, by the ids m_resetKIIDMap gave them)
         for item in items {
             item.walk { n in if n.head == "group" || n.head == "generated" { BoardItems.remapMembers(n, ids) } }
-            if item.head == "footprint" { sortGroups(item) }
+            if item.head == "footprint" {
+                sortGroups(item)
+                sortPads(item)
+            }
         }
         let renumber = source.board !== panel && (source.board.numbersNets || panel.numbersNets)
         for item in items {
