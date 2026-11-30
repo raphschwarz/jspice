@@ -46,6 +46,15 @@ final class PanelTests: XCTestCase {
                 }
                 for child in node.items where child.isList { strip(child) }
             }
+            // (a footprint's groups on the same layers in the order of their contents, not of their ids: KiCad's
+            // writer orders them by their ids, which are new and random in each copy, its grid's and the port's alike)
+            if copy.head == "footprint" {
+                Panel.sortGroups(copy, tie: { group in
+                    let g = group.copy()
+                    strip(g)
+                    return g.compact
+                })
+            }
             strip(copy)
             out.append((uuid, item.head ?? "", copy.compact))
         }
