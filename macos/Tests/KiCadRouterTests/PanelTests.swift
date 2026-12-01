@@ -746,7 +746,8 @@ final class PanelTests: XCTestCase {
             }
         }
         for difference in drcLeft.prefix(8) { differ("DRC: " + difference) }
-        try perCopy(panel: panel, boards: ruled, copyBoards: copyBoards, result: result, suffixes: suffixes, renetted: renetted, tally: &tally, differ: differ)
+        try perCopy(panel: panel, boards: ruled, copyBoards: copyBoards, result: result, suffixes: suffixes, renetted: renetted,
+                    panelOutlined: outline["ok"] as? Bool ?? true, tally: &tally, differ: differ)
 
         // the zones' fills
         if ours.zones.contains(where: { !$0.isRuleArea }) {
@@ -826,7 +827,8 @@ final class PanelTests: XCTestCase {
     ///   panel, or of the copy's board, knows (DRCTests);
     /// - the silkscreen of references made longer by their suffix, and of texts in copies turned half round (a text
     ///   kept upright is drawn otherwise turned); and silkscreen off the board, which KiCad checks only where it
-    ///   meets the board's outline's box, and a panel's outline reaches past each copy's;
+    ///   meets the board's outline, and a panel's outline reaches past each copy's (or is none KiCad takes, a
+    ///   footprint's drawing on Edge.Cuts that does not close, and KiCad then checks it all);
     /// - items not allowed and assertions failed, which name the item and not the area or footprint that makes them:
     ///   in a panel, another copy's area (a keepout past the board's edge), or a rule's that names an area or a
     ///   footprint (intersectsFrontCourtyard('U1')), which each copy has;
@@ -839,7 +841,7 @@ final class PanelTests: XCTestCase {
     ///
     /// What is left is between copies, or with the panel's own
     static func perCopy(panel: URL, boards: [URL], copyBoards: [URL], result: PanelResult, suffixes: [String], renetted: Set<String>,
-                        tally: inout Tally, differ: (String) -> Void) throws {
+                        panelOutlined: Bool, tally: inout Tally, differ: (String) -> Void) throws {
         func read(_ file: URL) throws -> KiCadFabrication.DRCReport {
             try KiCadFabrication.parseDRC(Data(contentsOf: file.deletingPathExtension().appendingPathExtension("drc")))
         }
@@ -986,19 +988,27 @@ final class PanelTests: XCTestCase {
                 drop(&missing, &tally.unsure) { dangling.contains($0.type) && !ambiguous.isDisjoint(with: $0.ids.map { copy.ids[$0] ?? $0 }) }
                 drop(&extra, &tally.unsure) { dangling.contains($0.type) && !ambiguous.isDisjoint(with: $0.panelIDs) }
                 // (silkscreen off the board: KiCad's silk clearance test leaves out an item whose box misses the
-                // board's outline's (DRC_TEST_PROVIDER_SILK_CLEARANCE's visitor), and a panel's outline reaches
-                // past each copy's, over the rails, the tabs and the neighbours, so a copy has violations of its
-                // board's silkscreen off its edge that the board has not)
+                // board's outline's, or whose shape does not meet the outline (DRC_TEST_PROVIDER_SILK_CLEARANCE's
+                // visitor), and a panel's outline reaches past each copy's, over the rails, the tabs and the
+                // neighbours, so a copy has violations of its board's silkscreen off its edge that the board has not;
+                // and where KiCad makes no outline of the panel at all (a footprint's drawing on Edge.Cuts that does
+                // not close, the board's own outline KiCad does not take either), it leaves out nothing, an item in a
+                // cutout of a copy whose board alone has an outline too)
                 if extra.contains(where: { silk.contains($0.type) }) {
+                    let boardOutline = drc.boardOutline()
                     var outline: IBox?
-                    for chain in drc.boardOutline().polygons.flatMap({ $0 }) {
+                    for chain in boardOutline.polygons.flatMap({ $0 }) {
                         if outline == nil { outline = chain.bbox } else { outline!.merge(chain.bbox) }
                     }
-                    let boxes = Dictionary(drc.boardItems(drc.makeCopper()).map { ($0.uuid, $0.bbox) }, uniquingKeysWith: { a, _ in a })
-                    drop(&extra, &tally.offBoardSilk) { f in
-                        guard silk.contains(f.type), let outline else { return false }
-                        return f.panelIDs.contains { boxes[$0].map { !$0.intersects(outline) } ?? false }
+                    let shapes = BoardDRC.SilkOutline(boardOutline)
+                    let items = Dictionary(drc.boardItems(drc.makeCopper()).map { ($0.uuid, $0) }, uniquingKeysWith: { a, _ in a })
+                    func off(_ id: String) -> Bool {
+                        guard let item = items[id], let outline else { return false }
+                        if !item.bbox.intersects(outline) { return true }
+                        guard !panelOutlined, let shapes else { return false }
+                        return !(item.shapes + item.maskShapes).contains { shapes.collides($0) }
                     }
+                    drop(&extra, &tally.offBoardSilk) { f in silk.contains(f.type) && f.panelIDs.contains(where: off) }
                 }
             }
             if !suffixes[n].isEmpty {
