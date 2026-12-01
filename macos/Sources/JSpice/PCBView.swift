@@ -102,7 +102,14 @@ struct PCBView: View {
             NewBoardPanel(editor: editor, board: board, design: circuit.pcb ?? PCBDesign())
         case .board:
             if let picture = board.picture {
-                canvas(picture)
+                PCBAssemblyWatch(assembly: board.assembly) { assembly in
+                    if assembly.active {
+                        PCBAssemblyBoard(assembly: assembly, picture: picture, single: { canvas(picture, side: $0) },
+                                         side: { boardSide(picture, side: $0, scale: $1) })
+                    } else {
+                        canvas(picture)
+                    }
+                }
             } else {
                 ProgressView("Reading the board…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -116,8 +123,16 @@ struct PCBView: View {
 
     @State private var fitted: CGFloat?
 
-    private func canvas(_ picture: KiCadBoardPicture) -> some View {
-        GeometryReader { geometry in
+    /// One side of the board at a scale, as the hand assembly shows both
+    private func boardSide(_ picture: KiCadBoardPicture, side: PCBSide, scale: CGFloat) -> some View {
+        let view = PCBTransform(bounds: picture.bounds, scale: scale, mirrored: side == .back)
+        return PCBBoardCanvas(board: board, editing: board.editing, appearance: board.appearance, assembly: board.assembly, picture: picture, view: view,
+                              side: side, selected: selectedFootprints(picture)) { readout(picture, view, at: $0) }
+    }
+
+    private func canvas(_ picture: KiCadBoardPicture, side: PCBSide? = nil) -> some View {
+        let side = side ?? self.side
+        return GeometryReader { geometry in
             let fit = max(1, min((geometry.size.width - 40) / picture.bounds.width, (geometry.size.height - 40) / picture.bounds.height))
             let s = scale ?? fit
             let view = PCBTransform(bounds: picture.bounds, scale: s, mirrored: side == .back)

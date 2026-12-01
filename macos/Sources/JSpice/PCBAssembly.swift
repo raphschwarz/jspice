@@ -5,6 +5,22 @@ import KiCadKit
 /// rest darkened, and the footprints already placed, kept for each board between sessions
 final class PCBAssembly: ObservableObject {
     @Published var active = false
+    /// The sides of the board shown: both (side by side, where they fit at a size to work by; else the side most of
+    /// the value lit is on), or the top or the bottom alone
+    enum Sides: String, CaseIterable, Identifiable {
+        case both, top, bottom
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .both: return "Both Sides"
+            case .top: return "Top"
+            case .bottom: return "Bottom"
+            }
+        }
+    }
+    @Published var sides: Sides = Sides(rawValue: UserDefaults.standard.string(forKey: "pcbAssemblySides") ?? "") ?? .both {
+        didSet { UserDefaults.standard.set(sides.rawValue, forKey: "pcbAssemblySides") }
+    }
     /// The line lit (HandAssemblyLine.id)
     @Published var current: String?
     /// The footprints placed, by id
@@ -73,6 +89,67 @@ struct PCBAssemblyPainter {
             tick.addLine(to: CGPoint(x: center.x - d * 0.05, y: center.y + d * 0.2))
             tick.addLine(to: CGPoint(x: center.x + d * 0.27, y: center.y - d * 0.22))
             context.stroke(tick, with: .color(.white), style: StrokeStyle(lineWidth: max(1.5, d * 0.12), lineCap: .round, lineJoin: .round))
+        }
+    }
+}
+
+/// The board as the hand assembly shows it: both sides at once, where they fit (side by side or one above the other,
+/// whichever is the larger, at no less than 3 points a millimetre and half the size of one side alone), else one: the
+/// side chosen, or the one most of the value lit is on; with the choice of sides above it
+struct PCBAssemblyBoard<Single: View, Side: View>: View {
+    @ObservedObject var assembly: PCBAssembly
+    let picture: KiCadBoardPicture
+    /// One side, filling the space and zoomable as the board view is
+    let single: (PCBSide) -> Single
+    /// One side at a scale, for two of them
+    let side: (PCBSide, CGFloat) -> Side
+
+    /// The side most of the value lit is on
+    private var litSide: PCBSide {
+        let line = HandAssembly.lines(picture.footprints).first { $0.id == assembly.current }
+        guard let line else { return .front }
+        return line.underneath * 2 > line.footprints.count ? .back : .front
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let b = picture.bounds
+            let w = max(1, b.width), h = max(1, b.height)
+            let one = min((g.size.width - 40) / w, (g.size.height - 80) / h)
+            let across = min((g.size.width - 70) / 2 / w, (g.size.height - 90) / h)
+            let down = min((g.size.width - 40) / w, (g.size.height - 130) / 2 / h)
+            let two = max(across, down)
+            let fits = two >= max(3, one * 0.5)
+            VStack(spacing: 8) {
+                HStack {
+                    Picker("Sides", selection: $assembly.sides) {
+                        ForEach(PCBAssembly.Sides.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("Both sides of the board at once, where the window has room for them; or the top or the bottom alone")
+                    if assembly.sides == .both && !fits {
+                        Text("Too little room for both: showing the \(litSide == .back ? "bottom" : "top"), where this value goes")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.top, 8)
+                if assembly.sides == .both && fits {
+                    let layout = across >= down ? AnyLayout(HStackLayout(spacing: 30)) : AnyLayout(VStackLayout(spacing: 20))
+                    layout {
+                        ForEach([PCBSide.front, .back]) { s in
+                            VStack(spacing: 4) {
+                                Text(s == .front ? "Top" : "Bottom, seen from underneath").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.8))
+                                side(s, max(1, two))
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    single(assembly.sides == .top ? .front : assembly.sides == .bottom ? .back : litSide)
+                }
+            }
         }
     }
 }
@@ -225,4 +302,12 @@ struct PCBAssemblySection: View {
         let j = i + by
         if lines.indices.contains(j) { assembly.current = lines[j].id }
     }
+}
+
+/// What is inside, made again as the hand assembly changes (the board view itself does not watch it)
+struct PCBAssemblyWatch<Content: View>: View {
+    @ObservedObject var assembly: PCBAssembly
+    @ViewBuilder let content: (PCBAssembly) -> Content
+
+    var body: some View { content(assembly) }
 }
