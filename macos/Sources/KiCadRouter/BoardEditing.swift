@@ -642,6 +642,12 @@ public final class BoardEditing {
         // nets it propagates to tracks, vias and drawings on copper part of the change; not while a track or pair is
         // still being routed, the router going on with the nets it has, as KiCad's does until it syncs its world: as
         // the routing ends)
+        // (the footprints changed as KiCad writes them, having read them: each pad's rectangle primitives the right
+        // way up (normalizePrimitiveRectangles), which a turn over in KiCad's own editor can leave the other way; kicad
+        // run 122's edited-9, a fiducial underneath locked)
+        for uuid in footprints {
+            for pad in router.board.footprint(uuid: uuid)?.node.all("pad") ?? [] { Self.normalizePrimitiveRectangles(pad) }
+        }
         var changed = changed, drawings = drawings, propagated: [String] = []
         if !router.router.routingInProgress {
             let nets = BoardDRC.buildConnectivity(router.board, project: project, designRules: designRules)
