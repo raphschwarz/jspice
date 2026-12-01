@@ -403,7 +403,7 @@ final class PanelTests: XCTestCase {
         var unconnectedSource = 0, unconnectedPanel = 0, reordered = 0, suffixed = 0, unsure = 0
         var capped = Set<String>()
         var turnedTexts = 0, areas = 0, itemless = 0, portOrder = 0, vCutDangling = 0
-        var asKiCadReads = 0, near = 0, renetted = 0, layered = 0
+        var asKiCadReads = 0, near = 0, renetted = 0, layered = 0, offBoardSilk = 0, ownItemless = 0
         var rewritten = 0, rewrittenOnReading = 0
         var fillBoards = 0, fillSummaries: [String] = []
         var fabBoards = 0, fabFiles = 0, fabBytes = 0, fabIdentical = 0, positions = 0, notMade: [String: Int] = [:]
@@ -509,7 +509,7 @@ final class PanelTests: XCTestCase {
         print("PanelTests: \(t.gridItems) items of KiCad's own grids on the panels as KiCad writes them (\(t.rewritten) items of the panels as KiCad writes the boards' own again, \(t.rewrittenOnReading) of the panels as KiCad writes them again rewritten as KiCad reads them, \(t.asKiCadReads) as KiCad reads and writes the panels), \(t.consumed) edge drawings taken into the outlines, \(t.added) items added"
               + (t.patterns > 0 ? ", \(t.patterns) tuning patterns' own lists aside" : "")
               + "; pcbnew finds \(t.found) items of the boards at their places (\(t.near) footprints of copies turned half round within a nanometre); \(t.outlines) outlines of one piece and of the area asked for")
-        print("PanelTests: DRC of \(t.drcBoards) panels as kicad-cli's; \(t.insideViolations) violations inside \(t.inside) copies the boards' own; at the boards' edges \(t.edgeSource) in the boards, \(t.edgePanel) in the panels; missing connections \(t.unconnectedSource) in the boards, \(t.unconnectedPanel) in the panels; \(t.reordered) collisions met in another order, \(t.suffixed) silkscreen violations of references made longer by their suffix, \(t.turnedTexts) of texts turned half round, \(t.areas) items not allowed or assertions failed by another copy's area or footprint, \(t.vCutDangling) dangling ends at a V-cut, \(t.renetted) of tracks KiCad gives a neighbour's net, \(t.layered) found again on a panel's inner layers, \(t.unsure) KiCad may find or not, \(t.itemless) of no item as many as the boards'; not compared copy by copy, where KiCad stopped at its limit: \(t.capped.sorted().joined(separator: ", ")); between copies or with the panel's own: "
+        print("PanelTests: DRC of \(t.drcBoards) panels as kicad-cli's; \(t.insideViolations) violations inside \(t.inside) copies the boards' own; at the boards' edges \(t.edgeSource) in the boards, \(t.edgePanel) in the panels; missing connections \(t.unconnectedSource) in the boards, \(t.unconnectedPanel) in the panels; \(t.reordered) collisions met in another order, \(t.suffixed) silkscreen violations of references made longer by their suffix, \(t.turnedTexts) of texts turned half round, \(t.offBoardSilk) of silkscreen off its board, \(t.areas) items not allowed or assertions failed by another copy's area or footprint, \(t.vCutDangling) dangling ends at a V-cut, \(t.renetted) of tracks KiCad gives a neighbour's net, \(t.layered) found again on a panel's inner layers, \(t.unsure) KiCad may find or not, \(t.itemless) of no item as many as the boards' (\(t.ownItemless) of them the panel's own fiducials' and tooling holes'); not compared copy by copy, where KiCad stopped at its limit: \(t.capped.sorted().joined(separator: ", ")); between copies or with the panel's own: "
               + (t.between.isEmpty ? "none" : t.between.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")))
         if t.portOrder > 0 { print("PanelTests: DRC: \(t.portOrder) of kicad-cli's shorts and clearances of a track the port's DRC reports with another item the track collides with") }
         for s in t.drcSummaries.prefix(3) { print("PanelTests: DRC: " + s) }
@@ -691,6 +691,17 @@ final class PanelTests: XCTestCase {
                     }
                 }
             }
+            // (where the copy is, turned and moved as it is: what KiCad's connectivity joins goes by where items are,
+            // two arcs a pad apart joined at one place and not at another, as KiCad's own Move of the board alone shows)
+            Panel.transform(b.root.items.filter { BoardItems.heads.contains($0.head ?? "") }, rotation: copy.rotation, about: copy.center,
+                            offset: copy.offset, in: b)
+            // (and the copy's references, with their suffix: the user's rules can name a footprint by its reference)
+            if !suffixes[n].isEmpty {
+                for item in b.root.all("footprint") {
+                    let fp = KiCadFootprint(item, board: b)
+                    fp.setProperty("Reference", fp.reference + suffixes[n])
+                }
+            }
             let file = panel.deletingLastPathComponent().appendingPathComponent("copy-\(n + 1).kicad_pcb")
             try b.write(to: file)
             for ext in ["kicad_pro", "kicad_dru"] {
@@ -793,8 +804,9 @@ final class PanelTests: XCTestCase {
     /// The checks whose violations name the board's own edge drawings, which a panel's outline takes in
     static let edgeChecks: Set<String> = ["copper_edge_clearance", "silk_edge_clearance", "invalid_outline"]
 
-    /// kicad-cli's DRC of the panel against its DRC of the boards, each copy's with the copy's own ids (the second
-    /// board's by the first's rules, the panel's): a violation between items of one copy is one the board has between the same items, in the same words
+    /// kicad-cli's DRC of the panel against its DRC of the boards, each copy's with the copy's own ids and references,
+    /// where the copy is (a rule can name a footprint by its reference, and what KiCad's DRC finds goes by its items'
+    /// ids and places; the second board's by the first's rules, the panel's): a violation between items of one copy is one the board has between the same items, in the same words
     /// (the items and the two nets of a short in any order), and each copy has all of its board's; those of the
     /// board's edge drawings aside (which the panel's outline takes in, cuts and adds to), and the missing connections
     /// (the copies' nets are one net each); a violation of no item (a copper sliver) by how many the panel has. What
@@ -809,10 +821,12 @@ final class PanelTests: XCTestCase {
     ///   of its neighbours first, or one of another copy's (where the board has copper past its edge), so a copper
     ///   violation the board has and the copy has not, or the copy has and the board has not, of an item with another
     ///   copper violation there, is one met in another order;
-    /// - what KiCad may find or not (solder mask bridges its threads find by which way round they try a pair), as
-    ///   the port's DRC of the panel, or of the copy's board, knows (DRCTests);
+    /// - what KiCad may find or not (solder mask bridges its threads find by which way round they try a pair, a track
+    ///   dangling or not as KiCad joins two arcs touching one way round and not the other), as the port's DRC of the
+    ///   panel, or of the copy's board, knows (DRCTests);
     /// - the silkscreen of references made longer by their suffix, and of texts in copies turned half round (a text
-    ///   kept upright is drawn otherwise turned);
+    ///   kept upright is drawn otherwise turned); and silkscreen off the board, which KiCad checks only where it
+    ///   meets the board's outline's box, and a panel's outline reaches past each copy's;
     /// - items not allowed and assertions failed, which name the item and not the area or footprint that makes them:
     ///   in a panel, another copy's area (a keepout past the board's edge), or a rule's that names an area or a
     ///   footprint (intersectsFrontCourtyard('U1')), which each copy has;
@@ -885,10 +899,24 @@ final class PanelTests: XCTestCase {
         var theirItemless: [String: Int] = [:]
         for report in copyReports {
             let kept = report.violations.filter { !edgeChecks.contains($0.type) && !capped.contains($0.type) }
-            theirs.append(kept.filter { !$0.items.isEmpty }.map { found($0, $0.items.map { owner[$0.uuid]?.id ?? $0.uuid }) })
+            let n = theirs.count
+            theirs.append(kept.filter { !$0.items.isEmpty }.map { found($0, $0.items.map { owner[$0.uuid]?.id ?? $0.uuid }, suffix: suffixes[n]) })
             for v in kept where v.items.isEmpty { theirItemless[v.type, default: 0] += 1 }
             tally.edgeSource += report.violations.filter { edgeChecks.contains($0.type) }.count
             tally.unconnectedSource += report.unconnected.count
+        }
+        // (and the panel's own fiducials' and tooling holes' that KiCad names no item of, a rule disallowing their
+        // texts, say: those the port's DRC of the panel finds of their items)
+        if itemless != theirItemless, let report = DRCTests.lastReports[panel.path] {
+            var own = Set<String>()
+            for id in result.fiducials + result.toolingHoles {
+                guard let node = BoardItems.item(result.board, id) else { continue }
+                node.walk { if $0.head == "uuid", let u = $0.text(at: 0) { own.insert(u) } }
+            }
+            for v in report.violations where itemless[v.type] != nil && !v.items.isEmpty && v.items.allSatisfy(own.contains) {
+                theirItemless[v.type, default: 0] += 1
+                tally.ownItemless += 1
+            }
         }
         if itemless != theirItemless { differ("violations of no item: the panel's \(itemless), its copies' boards' \(theirItemless)") }
         tally.itemless += itemless.values.reduce(0, +)
@@ -941,9 +969,37 @@ final class PanelTests: XCTestCase {
             // board alone, or not, that it does not find, or does, on the panel)
             if !missing.isEmpty || !extra.isEmpty {
                 let pro = copyBoards[n].deletingPathExtension().appendingPathExtension("kicad_pro")
-                let alone = BoardDRC(board: try KiCadBoard.read(copyBoards[n]), projectURL: FileManager.default.fileExists(atPath: pro.path) ? pro : nil).runReport()
+                let drc = BoardDRC(board: try KiCadBoard.read(copyBoards[n]), projectURL: FileManager.default.fileExists(atPath: pro.path) ? pro : nil)
+                let alone = drc.runReport()
                 drop(&missing, &tally.unsure) { alone.isUnsure($0.type, $0.ids.map { copy.ids[$0] ?? $0 }) }
                 drop(&extra, &tally.unsure) { alone.isUnsure($0.type, $0.panelIDs) }
+                // (a track or via KiCad may join to another or not, by where they are in its memory, two arcs
+                // touching one way round and not the other: whether it dangles, as DRCTests leaves it out)
+                let dangling: Set<String> = ["track_dangling", "via_dangling"]
+                var ambiguous = Set(drc.buildConnectivity(drc.makeCopper()).ambiguous.flatMap { [$0.0, $0.1] })
+                // (on the board alone, and where the copy is on the panel)
+                if (missing + extra).contains(where: { dangling.contains($0.type) }) {
+                    let pro = panel.deletingPathExtension().appendingPathExtension("kicad_pro")
+                    let whole = BoardDRC(board: try KiCadBoard.read(panel), projectURL: FileManager.default.fileExists(atPath: pro.path) ? pro : nil)
+                    ambiguous.formUnion(whole.buildConnectivity(whole.makeCopper()).ambiguous.flatMap { [$0.0, $0.1] })
+                }
+                drop(&missing, &tally.unsure) { dangling.contains($0.type) && !ambiguous.isDisjoint(with: $0.ids.map { copy.ids[$0] ?? $0 }) }
+                drop(&extra, &tally.unsure) { dangling.contains($0.type) && !ambiguous.isDisjoint(with: $0.panelIDs) }
+                // (silkscreen off the board: KiCad's silk clearance test leaves out an item whose box misses the
+                // board's outline's (DRC_TEST_PROVIDER_SILK_CLEARANCE's visitor), and a panel's outline reaches
+                // past each copy's, over the rails, the tabs and the neighbours, so a copy has violations of its
+                // board's silkscreen off its edge that the board has not)
+                if extra.contains(where: { silk.contains($0.type) }) {
+                    var outline: IBox?
+                    for chain in drc.boardOutline().polygons.flatMap({ $0 }) {
+                        if outline == nil { outline = chain.bbox } else { outline!.merge(chain.bbox) }
+                    }
+                    let boxes = Dictionary(drc.boardItems(drc.makeCopper()).map { ($0.uuid, $0.bbox) }, uniquingKeysWith: { a, _ in a })
+                    drop(&extra, &tally.offBoardSilk) { f in
+                        guard silk.contains(f.type), let outline else { return false }
+                        return f.panelIDs.contains { boxes[$0].map { !$0.intersects(outline) } ?? false }
+                    }
+                }
             }
             if !suffixes[n].isEmpty {
                 let byReference = { (f: Found) in silk.contains(f.type) && !references[copy.source].isDisjoint(with: f.ids) }

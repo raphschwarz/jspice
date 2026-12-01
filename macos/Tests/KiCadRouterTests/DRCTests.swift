@@ -219,6 +219,15 @@ final class DRCTests: XCTestCase {
             // (missing connections: KiCad's ratsnest picks among connections of the same length by where its
             // items happen to be in memory, which differs from one run of it to the next; so KiCad's are checked to
             // join the port's clusters of each net into one, as many of them as the port's)
+            // (KiCad stopped at its limit of missing connections, a panel's many copies' say: which of them it
+            // reported first goes by where its items are in memory, so only that the port stops there too)
+            if report.unconnected.count >= BoardDRC.errorLimit("unconnected_items") && !capped.contains("unconnected_items") {
+                capped.insert("unconnected_items")
+                let ours = ourViolations.filter { $0.type == "unconnected_items" }.count
+                if ours != report.unconnected.count {
+                    differences.append("\(name): KiCad finds \(report.unconnected.count) missing connections, at its limit, ours \(ours)")
+                }
+            }
             if !capped.contains("unconnected_items") {
                 capped.insert("unconnected_items")
                 let cn = cnAll
