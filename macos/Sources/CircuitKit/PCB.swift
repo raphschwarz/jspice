@@ -17,6 +17,10 @@ public struct PCBDesign: Codable, Hashable, Sendable {
     /// Each part's number at the board house that assembles it (an LCSC number, "C25804", for JLCPCB), by the part's
     /// id: the board's LCSC field, and the assembly bill of materials' part number
     public var partNumbers: [String: String] = [:]
+    /// Each part's manufacturer's part number and its manufacturer, by the part's id: the board's MPN and Manufacturer
+    /// fields, which a supplier's stock and prices are looked up by
+    public var manufacturerPartNumbers: [String: String] = [:]
+    public var manufacturers: [String: String] = [:]
     /// Each chip unit's package and place in it (U1, unit 0 for A), as the board has them
     public var units: [String: Unit] = [:]
     /// The references of what has none of its own in the schematic (packages of several units, pin headers for supplies),
@@ -75,6 +79,8 @@ public struct PCBDesign: Codable, Hashable, Sendable {
         offBoard = try c.decodeIfPresent(Set<String>.self, forKey: .offBoard) ?? []
         doNotPopulate = try c.decodeIfPresent(Set<String>.self, forKey: .doNotPopulate) ?? []
         partNumbers = try c.decodeIfPresent([String: String].self, forKey: .partNumbers) ?? [:]
+        manufacturerPartNumbers = try c.decodeIfPresent([String: String].self, forKey: .manufacturerPartNumbers) ?? [:]
+        manufacturers = try c.decodeIfPresent([String: String].self, forKey: .manufacturers) ?? [:]
         units = try c.decodeIfPresent([String: Unit].self, forKey: .units) ?? [:]
         references = try c.decodeIfPresent([String: String].self, forKey: .references) ?? [:]
         style = try c.decodeIfPresent(Style.self, forKey: .style) ?? .throughHole
@@ -225,6 +231,12 @@ public enum PCBNetlistBuilder {
             component.fields = [("Datasheet", ""), ("Description", description)] + fields
             if let number = parts.lazy.compactMap({ design.partNumbers[$0.uuidString] }).first(where: { !$0.isEmpty }) {
                 component.fields.append(("LCSC", number))
+            }
+            for (field, values) in [("MPN", design.manufacturerPartNumbers), ("Manufacturer", design.manufacturers)] {
+                if let v = parts.lazy.compactMap({ values[$0.uuidString] }).first(where: { !$0.isEmpty }) {
+                    component.fields.removeAll { $0.0 == field }
+                    component.fields.append((field, v))
+                }
             }
             component.placementHint = hint(parts)
             component.excludeFromBoard = parts.contains { design.offBoard.contains($0.uuidString) }

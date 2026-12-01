@@ -1704,6 +1704,10 @@ struct PCBSidePanel: View {
                 .disabled(board.busy != nil)
                 .help("A panel of copies of the board on tabs or V-cuts, with rails, fiducials and tooling holes, for a board house or an assembly line")
                 .sheet(isPresented: $board.panelSheet) { PCBPanelSheet(board: board) }
+            Button("Parts, Stock and Prices…", systemImage: "cart") { board.sourcingSheet = true }
+                .disabled(board.busy != nil)
+                .help("The board's parts looked up at a supplier of your choice (Octopart through Nexar, or Mouser), with your own key: stock, prices and what the order comes to")
+                .sheet(isPresented: $board.sourcingSheet) { PCBSourcingSheet(board: board) }
             PCBFabricationLimitsMenu(board: board)
         }
         .buttonStyle(.borderless)

@@ -184,6 +184,8 @@ struct CircuitCommands: Commands {
             .disabled(editor == nil)
             Button("Panelize…") { editor?.pcbCommand { $0.panelSheet = true } }
                 .disabled(editor?.board != .pcb)
+            Button("Parts, Stock and Prices…") { editor?.pcbCommand { $0.sourcingSheet = true } }
+                .disabled(editor?.board != .pcb)
             Menu("Board House Limits") {
                 ForEach(KiCadFabrication.Maker.allCases.filter { !$0.services.isEmpty }) { maker in
                     Button(maker.title + "…") { editor?.pcbCommand { $0.limitsSheet = maker } }

@@ -84,6 +84,29 @@ final class PCBSyncTests: XCTestCase {
         XCTAssertTrue(KiCadFabrication.bomCSV([line], maker: .jlcpcb).contains("C25804"))
     }
 
+    /// A part's manufacturer's part number and manufacturer go on its footprint as its MPN and Manufacturer fields,
+    /// and from there into the bill of materials' line, which a supplier's stock and prices are looked up by
+    func testAPartsManufacturerNumberReachesTheBillOfMaterials() throws {
+        let (board, made) = PCBSync.newBoard(try Self.circuit(), title: "Test", library: Self.library)
+        var circuit = made.circuit
+        let r1 = try element(circuit, "R1").id.uuidString
+        circuit.pcb?.manufacturerPartNumbers[r1] = "RC0603FR-0710KL"
+        circuit.pcb?.manufacturers[r1] = "Yageo"
+        let result = PCBSync.sync(circuit, board: board, library: Self.library)
+        XCTAssertEqual(result.applied, [])
+        let footprint = try XCTUnwrap(board.footprints.first { $0.reference == "R1" })
+        XCTAssertEqual(footprint.property("MPN"), "RC0603FR-0710KL")
+        XCTAssertEqual(footprint.property("Manufacturer"), "Yageo")
+        let line = try XCTUnwrap(KiCadFabrication.bom(board).first { $0.references.contains("R1") })
+        XCTAssertEqual(line.mpn, "RC0603FR-0710KL")
+        XCTAssertEqual(line.manufacturer, "Yageo")
+        XCTAssertEqual(Sourcing.requests([line]).first!, SourcingRequest(reference: "R1", mpn: "RC0603FR-0710KL", manufacturer: "Yageo"))
+        // (kept through a round trip of the circuit's file)
+        let decoded = try JSONDecoder().decode(PCBDesign.self, from: JSONEncoder().encode(circuit.pcb!))
+        XCTAssertEqual(decoded.manufacturerPartNumbers[r1], "RC0603FR-0710KL")
+        XCTAssertEqual(decoded.manufacturers[r1], "Yageo")
+    }
+
     /// Undo in the app restores the circuit but keeps the board's record as the board now has it (EditorState's
     /// restore): the undone change is then the schematic's, and goes back to the board rather than coming back from it
     func testAChangeUndoneInTheSchematicIsUndoneOnTheBoard() throws {

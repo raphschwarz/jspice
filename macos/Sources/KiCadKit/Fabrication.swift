@@ -282,10 +282,26 @@ public struct KiCadFabrication: Sendable {
         public var description: String
         /// The board house's part number (an LCSC number for JLCPCB), if known
         public var partNumber: String
+        /// The manufacturer's part number and the manufacturer, if known (the footprint's MPN and Manufacturer fields)
+        public var mpn: String
+        public var manufacturer: String
 
-        public init(references: [String], value: String, footprint: String, description: String = "", partNumber: String = "") {
+        public init(references: [String], value: String, footprint: String, description: String = "", partNumber: String = "",
+                    mpn: String = "", manufacturer: String = "") {
             (self.references, self.value, self.footprint, self.description, self.partNumber) = (references, value, footprint, description, partNumber)
+            (self.mpn, self.manufacturer) = (mpn, manufacturer)
         }
+    }
+
+    /// The fields a footprint's manufacturer's part number is found in, the first first (KiCad's libraries and the
+    /// plugins that make bills of materials name it these ways)
+    public static let mpnFields = ["MPN", "Manufacturer Part Number", "Manufacturer_Part_Number", "MFR Part #", "Mfr. Part #", "PN"]
+    /// And the manufacturer's
+    public static let manufacturerFields = ["Manufacturer", "MFR", "Manufacturer_Name", "Mfr"]
+
+    static func firstProperty(_ footprint: KiCadFootprint, _ names: [String]) -> String {
+        for n in names { if let v = footprint.property(n)?.trimmingCharacters(in: .whitespaces), !v.isEmpty, v != "~" { return v } }
+        return ""
     }
 
     /// The board's footprints gathered into lines (same value and footprint), DNP and BOM-excluded ones left out
@@ -294,10 +310,13 @@ public struct KiCadFabrication: Sendable {
         for footprint in board.footprints {
             let attrs = footprint.attributes
             guard !attrs.contains("dnp"), !attrs.contains("exclude_from_bom"), !attrs.contains("board_only") else { continue }
-            let key = footprint.value + "|" + footprint.libID
+            // (parts of one value and footprint but other manufacturers' numbers on lines of their own)
+            let mpn = firstProperty(footprint, mpnFields)
+            let key = footprint.value + "|" + footprint.libID + (mpn.isEmpty ? "" : "|" + mpn)
             lines[key, default: BOMLine(references: [], value: footprint.value, footprint: footprint.libID,
                                         description: footprint.property("Description") ?? "",
-                                        partNumber: footprint.property("LCSC") ?? "")].references.append(footprint.reference)
+                                        partNumber: footprint.property("LCSC") ?? "", mpn: mpn,
+                                        manufacturer: firstProperty(footprint, manufacturerFields))].references.append(footprint.reference)
         }
         return lines.values.map { line in
             var l = line

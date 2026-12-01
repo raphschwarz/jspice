@@ -11,6 +11,8 @@ struct PCBPartSection: View {
     @State private var footprint = ""
     @State private var pinout = ""
     @State private var partNumber = ""
+    @State private var mpn = ""
+    @State private var manufacturer = ""
     @State private var choosing = false
     @FocusState private var footprintFocused: Bool
 
@@ -72,6 +74,28 @@ struct PCBPartSection: View {
                             }
                     }
                     .help("The part's number at LCSC, for JLCPCB to assemble the board: the board's LCSC field, and the assembly bill of materials")
+                    LabeledContent("MPN") {
+                        TextField("MPN", text: $mpn, prompt: Text("RC0603FR-0710KL"))
+                            .labelsHidden()
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 150)
+                            .onSubmit {
+                                let number = mpn.trimmingCharacters(in: .whitespaces)
+                                editor.editBoard("Change Manufacturer Part Number") { $0.manufacturerPartNumbers[id] = number.isEmpty ? nil : number }
+                            }
+                    }
+                    .help("The manufacturer's part number: the board's MPN field, which Parts, Stock and Prices looks the part up by")
+                    LabeledContent("Manufacturer") {
+                        TextField("Manufacturer", text: $manufacturer, prompt: Text("Yageo"))
+                            .labelsHidden()
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 150)
+                            .onSubmit {
+                                let name = manufacturer.trimmingCharacters(in: .whitespaces)
+                                editor.editBoard("Change Manufacturer") { $0.manufacturers[id] = name.isEmpty ? nil : name }
+                            }
+                    }
+                    .help("The part's manufacturer: the board's Manufacturer field")
                     if Self.transistors.contains(element.kind) {
                         LabeledContent("Pinout") {
                             TextField("Pinout", text: $pinout, prompt: Text(element.kind == .npn || element.kind == .pnp ? "EBC" : "GDS"))
@@ -98,6 +122,8 @@ struct PCBPartSection: View {
                 footprint = part?.footprint ?? ""
                 pinout = design.pinouts[id] ?? ""
                 partNumber = design.partNumbers[id] ?? ""
+                mpn = design.manufacturerPartNumbers[id] ?? ""
+                manufacturer = design.manufacturers[id] ?? ""
             }
             .onChange(of: part?.footprint) { _, value in if !footprintFocused { footprint = value ?? "" } }
         }

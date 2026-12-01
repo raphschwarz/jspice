@@ -78,6 +78,8 @@ final class BoardController: ObservableObject {
     @Published var limitsSheet: KiCadFabrication.Maker?
     /// Whether the Panelize sheet is open
     @Published var panelSheet = false
+    /// Parts, Stock and Prices (PCBSourcingSheet)
+    @Published var sourcingSheet = false
 
     weak var editor: EditorState?
     /// Where the board's work is done, one piece at a time (AI agents' board tools too, through the automation bridge)

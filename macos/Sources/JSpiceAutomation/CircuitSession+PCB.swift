@@ -32,6 +32,8 @@ extension CircuitSession {
                                   "fitted": ["type": "boolean", "description": "false to keep its place on the board but leave it out of the assembly"],
                                   "pinout": string("A transistor's legs in pad order, or \"\" for its footprint's own"),
                                   "lcsc": string("The part's LCSC number (\"C25804\"), for JLCPCB's assembly: the board's LCSC field and the bill of materials' part number; \"\" for none"),
+                                  "mpn": string("The manufacturer's part number (\"RC0603FR-0710KL\"): the board's MPN field, which a supplier's stock and prices are looked up by; \"\" for none"),
+                                  "manufacturer": string("The part's manufacturer (\"Yageo\"): the board's Manufacturer field; \"\" for none"),
                                   "plus": string("An electrolytic's + terminal, \"a\" or \"b\" (settled by the circuit's resting voltages when it first goes on the board, then kept)")],
                                  required: ["part"]),
              run: { session, arguments in try session.pcbPart(arguments) }),
@@ -287,6 +289,14 @@ extension CircuitSession {
             let trimmed = number.trimmingCharacters(in: .whitespaces)
             design.partNumbers[id] = trimmed.isEmpty ? nil : trimmed
         }
+        if let number = arguments["mpn"] as? String {
+            let trimmed = number.trimmingCharacters(in: .whitespaces)
+            design.manufacturerPartNumbers[id] = trimmed.isEmpty ? nil : trimmed
+        }
+        if let maker = arguments["manufacturer"] as? String {
+            let trimmed = maker.trimmingCharacters(in: .whitespaces)
+            design.manufacturers[id] = trimmed.isEmpty ? nil : trimmed
+        }
         if let plus = arguments["plus"] as? String {
             guard element.terminalNames.contains(plus) else { throw ToolError("plus should be one of \(element.terminalNames.joined(separator: ", "))") }
             design.polarity[id] = plus
@@ -305,6 +315,8 @@ extension CircuitSession {
             result["fitted"] = !c.doNotPopulate
             if let plus = built.design.polarity[id] { result["plus"] = plus }
             if let number = c.fields.first(where: { $0.0 == "LCSC" })?.1 { result["lcsc"] = number }
+            if let number = c.fields.first(where: { $0.0 == "MPN" })?.1 { result["mpn"] = number }
+            if let maker = c.fields.first(where: { $0.0 == "Manufacturer" })?.1 { result["manufacturer"] = maker }
         } else {
             result["on_board"] = false
         }
