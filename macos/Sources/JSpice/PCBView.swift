@@ -123,7 +123,7 @@ struct PCBView: View {
             let view = PCBTransform(bounds: picture.bounds, scale: s, mirrored: side == .back)
             ScrollViewReader { proxy in
                 ScrollView([.horizontal, .vertical]) {
-                    PCBBoardCanvas(board: board, editing: board.editing, appearance: board.appearance, picture: picture, view: view,
+                    PCBBoardCanvas(board: board, editing: board.editing, appearance: board.appearance, assembly: board.assembly, picture: picture, view: view,
                                    side: side, selected: selectedFootprints(picture)) { readout(picture, view, at: $0) }
                     .overlay(alignment: .topLeading) { PCBZoomAnchor(appearance: board.appearance, view: view) }
                     .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
@@ -438,6 +438,8 @@ struct PCBBoardCanvas: View {
     @ObservedObject var board: BoardController
     @ObservedObject var editing: PCBEditing
     @ObservedObject var appearance: PCBAppearance
+    /// Building the board by hand: its value's places lit
+    @ObservedObject var assembly: PCBAssembly
     /// The board as it is (all of it: what is shown of it is `shown`)
     let picture: KiCadBoardPicture
     let view: PCBTransform
@@ -463,6 +465,11 @@ struct PCBBoardCanvas: View {
             PCBGraphicsPainter(picture: picture, view: view, graphics: editing.graphics, selection: editing.selection,
                                dragging: draggedTexts.isEmpty ? nil : (draggedTexts, editing.dragging?.delta ?? .zero))
                 .draw(context)
+            // building it by hand: the value's places lit, the rest darkened, the parts placed ticked
+            if assembly.active {
+                let lit = HandAssembly.lines(picture.footprints).first { $0.id == assembly.current }?.footprints ?? []
+                PCBAssemblyPainter(picture: picture, view: view, side: side, lit: Set(lit), placed: assembly.placed).draw(context)
+            }
             // the board's texts being dragged, where they go, and those selected, boxed
             for text in picture.texts where draggedTexts.contains(text.uuid) {
                 PCBPainter.drawText(text, in: context, view: view, color: .white, offset: editing.dragging?.delta ?? .zero)
@@ -1583,6 +1590,7 @@ struct PCBSidePanel: View {
                     }
                 }
             }
+            PCBAssemblyHost(editor: editor, board: board, assembly: board.assembly)
             if board.availability == .board { status }
             if board.availability == .board && !board.netClasses.isEmpty {
                 Section("Net classes") {
@@ -1704,6 +1712,8 @@ struct PCBSidePanel: View {
                 .disabled(board.busy != nil)
                 .help("A panel of copies of the board on tabs or V-cuts, with rails, fiducials and tooling holes, for a board house or an assembly line")
                 .sheet(isPresented: $board.panelSheet) { PCBPanelSheet(board: board) }
+            Button("Hand Assembly", systemImage: "hand.point.up.left") { board.assembly.active.toggle() }
+                .help("Building the board by hand: the parts in the order of soldering them, one value at a time lit on the board, each place ticked off as it is placed")
             Button("Parts, Stock and Prices…", systemImage: "cart") { board.sourcingSheet = true }
                 .disabled(board.busy != nil)
                 .help("The board's parts looked up at a supplier of your choice (Octopart through Nexar, or Mouser), with your own key: stock, prices and what the order comes to")
