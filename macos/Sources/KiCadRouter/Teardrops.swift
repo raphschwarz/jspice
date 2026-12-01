@@ -903,8 +903,17 @@ public final class Teardrops {
     }
 
     /// pairClearance: what the rules ask between the track and the item on the layer, less the DRC's epsilon
+    /// (no net tie zeroes it: KiCad makes the teardrops before the zone filler builds its footprints' net tie caches,
+    /// ZONE_FILLER_TOOL::FillAllZones calling UpdateTeardrops before ZONE_FILLER::Fill's BuildNetTieCache, so on a board
+    /// just read DRC_ENGINE::EvalRules finds no net tie for a footprint's copper and gives it its clearance: kicad run
+    /// 121's custom-121-4, a GND track from a solder jumper's pad past its tie's copper, which KiCad gave no teardrop)
     private func pairClearance(_ track: BoardDRC.CopperItem, _ item: BoardDRC.CopperItem, _ layer: Int) -> Int {
-        max(0, (drc.clearanceConstraint(track, item, layer, copper).value.min ?? 0) - drc.settings.epsilon)
+        let a = drc.ruleItem(track, copper), b = drc.ruleItem(item, copper)
+        let kept = (a.netTieNets, b.netTieNets)
+        (a.netTieNets, b.netTieNets) = ([], [])
+        defer { (a.netTieNets, b.netTieNets) = kept }
+        let value = drc.ruleState.engine.evalRules(.clearance, a, b, layer: drc.kiLayer(layer)).value.min ?? 0
+        return max(0, value - drc.settings.epsilon)
     }
 
     /// zoneConnections: what each island of the zone's fill on the layer touches

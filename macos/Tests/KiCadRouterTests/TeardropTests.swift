@@ -166,6 +166,14 @@ final class TeardropTests: XCTestCase {
             }
             if ours.count != r.teardrops.count {
                 differences.append("\(r.name): KiCad made \(r.teardrops.count) teardrops, the port \(ours.count)")
+                // (TEARDROP_BOARD: the port's that KiCad did not make, to look at)
+                if ProcessInfo.processInfo.environment["TEARDROP_BOARD"] != nil {
+                    let taken = Set(matched.compactMap { $0 })
+                    for (i, t) in ours.enumerated() where !taken.contains(i) {
+                        differences.append("\(r.name): the port's \(t.layer) \(t.net) \(t.kind) teardrop on track \(t.track) at \(t.outline.first.map { "\($0)" } ?? "?"), not KiCad's")
+                    }
+                    for k in r.teardrops { differences.append("\(r.name): KiCad's \(k["layer"] ?? "") \(k["net"] ?? "") \(k["type"] ?? "") pads \(k["pads"] ?? "") vias \(k["vias"] ?? "") tracks \(k["tracks"] ?? "")") }
+                }
             }
         }
         print("TeardropTests: \(boards) boards (\(unsupportedBoards) with what the port does not make: \(unsupported.sorted { $0.key < $1.key })), "
