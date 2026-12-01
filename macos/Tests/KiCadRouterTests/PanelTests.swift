@@ -643,7 +643,14 @@ final class PanelTests: XCTestCase {
         let footprintsDraw = try [board] + (second.map { [$0] } ?? [])
         let fpEdges = try footprintsDraw.contains { try KiCadBoard.read($0).footprints.contains { $0.drawings.contains { $0.layer == "Edge.Cuts" } } }
         if !fpEdges {
-            let area = result.copies.reduce(0.0) { $0 + (sources[$1.source]["area"] as? Double ?? 0) } + result.addedArea
+            // (a copy whose rounded rectangle the outline took apart, drawn as its sides and arcs: KiCad makes polygons
+            // of those otherwise than of the rectangle, its arcs' chords inside them, the rectangle's corners outside)
+            let area = result.copies.reduce(0.0) { sum, copy in
+                let source = sources[copy.source]
+                let rounded = source["rounded"] as? [String: Double] ?? [:]
+                let taken = rounded.filter { copy.ids[$0.key].map(result.consumed.contains) == true }.values.reduce(0, +)
+                return sum + (source["area"] as? Double ?? 0) - taken
+            } + result.addedArea
             let got = outline["area"] as? Double ?? 0
             // (an arc made a polygon within 5 µm of it loses less than that times its length: the mouse bites' and the
             // panel's rounded corners')
@@ -803,7 +810,7 @@ final class PanelTests: XCTestCase {
     ///   violation the board has and the copy has not, or the copy has and the board has not, of an item with another
     ///   copper violation there, is one met in another order;
     /// - what KiCad may find or not (solder mask bridges its threads find by which way round they try a pair), as
-    ///   the port's DRC of the panel knows (DRCTests);
+    ///   the port's DRC of the panel, or of the copy's board, knows (DRCTests);
     /// - the silkscreen of references made longer by their suffix, and of texts in copies turned half round (a text
     ///   kept upright is drawn otherwise turned);
     /// - items not allowed and assertions failed, which name the item and not the area or footprint that makes them:
@@ -929,6 +936,14 @@ final class PanelTests: XCTestCase {
             if let report {
                 drop(&missing, &tally.unsure) { report.isUnsure($0.type, $0.ids.map { copy.ids[$0] ?? $0 }) }
                 drop(&extra, &tally.unsure) { report.isUnsure($0.type, $0.panelIDs) }
+            }
+            // (and as the port's DRC of the copy's board knows, where some are left: KiCad may find a bridge on the
+            // board alone, or not, that it does not find, or does, on the panel)
+            if !missing.isEmpty || !extra.isEmpty {
+                let pro = copyBoards[n].deletingPathExtension().appendingPathExtension("kicad_pro")
+                let alone = BoardDRC(board: try KiCadBoard.read(copyBoards[n]), projectURL: FileManager.default.fileExists(atPath: pro.path) ? pro : nil).runReport()
+                drop(&missing, &tally.unsure) { alone.isUnsure($0.type, $0.ids.map { copy.ids[$0] ?? $0 }) }
+                drop(&extra, &tally.unsure) { alone.isUnsure($0.type, $0.panelIDs) }
             }
             if !suffixes[n].isEmpty {
                 let byReference = { (f: Found) in silk.contains(f.type) && !references[copy.source].isDisjoint(with: f.ids) }

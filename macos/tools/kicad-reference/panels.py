@@ -16,7 +16,8 @@ references), through KiCad's pcbnew module:
   half round within a nanometre, as KiCad reads its drawings' and pads' points from the file, from the footprint's
   place and their own) and how many it does, and how many of them within a nanometre;
   the panel's items that are no copy's; the panel's outline as KiCad makes a polygon of it (how many outlines and
-  holes, its area), and each board's own.
+  holes, its area), and each board's own, with how much more area it has for each of its rounded rectangles than
+  with that one drawn as the panel draws one it takes apart, its sides and arcs.
 
 A tuning pattern's own lines (PCB_GENERATOR, which pcbnew's Python does not reach) are not moved in the grid: only its
 tracks, which are the board's.
@@ -26,6 +27,7 @@ tracks, which are the board's.
 
 import ctypes
 import json
+import math
 import os
 import sys
 from collections import Counter
@@ -197,6 +199,51 @@ def outline(board):
     return {"ok": bool(ok), "outlines": poly.OutlineCount(), "holes": holes, "area": poly.Area() / 1e12}
 
 
+def rounded(path):
+    """For each of the board's own rounded rectangles on Edge.Cuts, how much more area KiCad's polygon of the board
+    has with it than with it drawn as the port's panel draws one it takes apart (PanelOutline.rectangle: its four
+    sides and four arcs, each arc's middle r - round(r / sqrt 2) in from its corner both ways): KiCad makes a
+    rounded rectangle's corners within its error outside the arc, and an arc's chords inside it (mm², by id)"""
+    out = {}
+    board = pcbnew.LoadBoard(path)
+    base = outline(board)["area"]
+    for d in list(board.GetDrawings()):
+        if (not isinstance(d, pcbnew.PCB_SHAPE) or d.GetLayer() != pcbnew.Edge_Cuts or d.GetShape() != pcbnew.SHAPE_T_RECTANGLE
+                or d.GetCornerRadius() <= 0):
+            continue
+        uuid = d.m_Uuid.AsString()
+        b = pcbnew.LoadBoard(path)
+        rect = next(x for x in b.GetDrawings() if x.m_Uuid.AsString() == uuid)
+        s, e, r = rect.GetStart(), rect.GetEnd(), rect.GetCornerRadius()
+        x0, y0, x1, y1 = min(s.x, e.x), min(s.y, e.y), max(s.x, e.x), max(s.y, e.y)
+        q = int(math.floor(r * math.sqrt(0.5) + 0.5))
+        width, layer = rect.GetWidth(), rect.GetLayer()
+        b.Remove(rect)
+
+        def add(shape, *points):
+            item = pcbnew.PCB_SHAPE(b)
+            item.SetShape(shape)
+            item.SetLayer(layer)
+            item.SetWidth(width)
+            v = [pcbnew.VECTOR2I(int(x), int(y)) for x, y in points]
+            if shape == pcbnew.SHAPE_T_ARC:
+                item.SetArcGeometry(*v)
+            else:
+                item.SetStart(v[0])
+                item.SetEnd(v[1])
+            b.Add(item)
+
+        for a, c in [((x0 + r, y0), (x1 - r, y0)), ((x1, y0 + r), (x1, y1 - r)), ((x1 - r, y1), (x0 + r, y1)), ((x0, y1 - r), (x0, y0 + r))]:
+            if a != c:
+                add(pcbnew.SHAPE_T_SEGMENT, a, c)
+        add(pcbnew.SHAPE_T_ARC, (x0, y0 + r), (x0 + r - q, y0 + r - q), (x0 + r, y0))
+        add(pcbnew.SHAPE_T_ARC, (x1 - r, y0), (x1 - r + q, y0 + r - q), (x1, y0 + r))
+        add(pcbnew.SHAPE_T_ARC, (x1, y1 - r), (x1 - r + q, y1 - r + q), (x1 - r, y1))
+        add(pcbnew.SHAPE_T_ARC, (x0 + r, y1), (x0 + r - q, y1 - r + q), (x0, y1 - r))
+        out[uuid] = base - outline(b)["area"]
+    return out
+
+
 def within(a, b, nm):
     """Whether two signatures are the same but for numbers at most `nm` apart"""
     if isinstance(a, (tuple, list)) and isinstance(b, (tuple, list)):
@@ -241,7 +288,7 @@ def check(plan):
                 missing.append({"uuid": item.m_Uuid.AsString(), "kind": s[0], "layers": layers(item)})
         copies.append({"found": found, "near": near, "missing": missing})
     left = [uuid for s, n in there.items() if n > 0 for uuid in ids[s][:n]]
-    return {"copies": copies, "others": sorted(left), "outline": outline(panel), "sources": [outline(s) for s in sources],
+    return {"copies": copies, "others": sorted(left), "outline": outline(panel), "sources": [dict(outline(s), rounded=rounded(p)) for s, p in zip(sources, plan["sources"])],
             "items": len(items(panel))}
 
 
