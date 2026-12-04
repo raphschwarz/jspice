@@ -55,6 +55,12 @@ struct PCBAssemblyPainter {
 
     static let tint = Color.orange
 
+    /// How much everything but the value lit is darkened: less while no value is lit
+    static func dimming(lit: Bool) -> Double { lit ? 0.6 : 0.35 }
+
+    /// Round the board, the view's background darkened as the board is: the board's picture shows no edge against it
+    static func surround(lit: Bool) -> Color { Color(white: PCBPainter.backgroundLevel * (1 - dimming(lit: lit))) }
+
     func draw(_ context: GraphicsContext) {
         let b = picture.bounds
         let a = view.point(KiCadPoint(b.minX, b.minY)), c = view.point(KiCadPoint(b.maxX, b.maxY))
@@ -68,7 +74,7 @@ struct PCBAssemblyPainter {
         // the rest darkened, the footprints lit cut out of it
         var dark = Path(all)
         for f in litFootprints { dark.addRoundedRect(in: rect(f), cornerSize: CGSize(width: 4, height: 4)) }
-        context.fill(dark, with: .color(Color.black.opacity(litFootprints.isEmpty ? 0.35 : 0.6)), style: FillStyle(eoFill: true))
+        context.fill(dark, with: .color(Color.black.opacity(Self.dimming(lit: !litFootprints.isEmpty))), style: FillStyle(eoFill: true))
 
         for f in litFootprints {
             let r = rect(f)
@@ -100,7 +106,7 @@ struct PCBAssemblyBoard<Single: View, Side: View>: View {
     @ObservedObject var assembly: PCBAssembly
     let picture: KiCadBoardPicture
     /// One side, filling the space and zoomable as the board view is
-    let single: (PCBSide) -> Single
+    let single: (PCBSide, Color) -> Single
     /// One side at a scale, for two of them
     let side: (PCBSide, CGFloat) -> Side
 
@@ -109,6 +115,12 @@ struct PCBAssemblyBoard<Single: View, Side: View>: View {
         let line = HandAssembly.lines(picture.footprints).first { $0.id == assembly.current }
         guard let line else { return .front }
         return line.underneath * 2 > line.footprints.count ? .back : .front
+    }
+
+    /// Round the boards: darkened as they are
+    private var surround: Color {
+        let lit = HandAssembly.lines(picture.footprints).contains { $0.id == assembly.current }
+        return PCBAssemblyPainter.surround(lit: lit)
     }
 
     var body: some View {
@@ -120,7 +132,7 @@ struct PCBAssemblyBoard<Single: View, Side: View>: View {
             let down = min((g.size.width - 40) / w, (g.size.height - 130) / 2 / h)
             let two = max(across, down)
             let fits = two >= max(3, one * 0.5)
-            VStack(spacing: 8) {
+            VStack(spacing: 0) {
                 HStack {
                     Picker("Sides", selection: $assembly.sides) {
                         ForEach(PCBAssembly.Sides.allCases) { Text($0.title).tag($0) }
@@ -134,7 +146,8 @@ struct PCBAssemblyBoard<Single: View, Side: View>: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .padding(.top, 8)
+                .padding(.vertical, 6)
+                Divider()
                 if assembly.sides == .both && fits {
                     let layout = across >= down ? AnyLayout(HStackLayout(spacing: 30)) : AnyLayout(VStackLayout(spacing: 20))
                     layout {
@@ -146,8 +159,9 @@ struct PCBAssemblyBoard<Single: View, Side: View>: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(surround)
                 } else {
-                    single(assembly.sides == .top ? .front : assembly.sides == .bottom ? .back : litSide)
+                    single(assembly.sides == .top ? .front : assembly.sides == .bottom ? .back : litSide, surround)
                 }
             }
         }
@@ -235,7 +249,7 @@ struct PCBAssemblySection: View {
     private func current(_ line: HandAssemblyLine, index: Int, of count: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(line.value).font(.title2.weight(.semibold))
+                Text(line.value).font(.title2.weight(.semibold)).foregroundStyle(.primary)
                 Text("× \(line.footprints.count)").font(.title3).foregroundStyle(.secondary)
                 Spacer()
                 Button { step(-1) } label: { Image(systemName: "chevron.left") }

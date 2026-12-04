@@ -134,7 +134,7 @@ struct PCBView: View {
             if let picture = board.picture {
                 PCBAssemblyWatch(assembly: board.assembly) { assembly in
                     if assembly.active {
-                        PCBAssemblyBoard(assembly: assembly, picture: picture, single: { canvas(picture, side: $0) },
+                        PCBAssemblyBoard(assembly: assembly, picture: picture, single: { canvas(picture, side: $0, background: $1) },
                                          side: { boardSide(picture, side: $0, scale: $1) })
                     } else {
                         canvas(picture)
@@ -166,7 +166,7 @@ struct PCBView: View {
                               side: side, selected: selectedFootprints(picture)) { readout(picture, view, at: $0) }
     }
 
-    private func canvas(_ picture: KiCadBoardPicture, side: PCBSide? = nil) -> some View {
+    private func canvas(_ picture: KiCadBoardPicture, side: PCBSide? = nil, background: Color = PCBPainter.background) -> some View {
         let side = side ?? self.side
         return GeometryReader { geometry in
             let fit = max(1, min((geometry.size.width - 40) / picture.bounds.width, (geometry.size.height - 40) / picture.bounds.height))
@@ -184,7 +184,7 @@ struct PCBView: View {
             .onAppear { fitted = fit }
             .onChange(of: fit) { _, value in fitted = value }
         }
-        .background(PCBPainter.background)
+        .background(background)
         .overlay(alignment: .bottomLeading) { PCBEditMessage(editing: board.editing) }
         // (the zoom on the board itself, bottom right, where the schematic has its own)
         .overlay(alignment: .bottomTrailing) {
@@ -276,7 +276,8 @@ struct PCBPainter {
     var display: PCBDisplay?
 
     /// Round the board: a neutral dark, as the window's own dark surfaces are (not KiCad's blue-black)
-    static let background = Color(white: 0.11)
+    static let backgroundLevel = 0.11
+    static let background = Color(white: backgroundLevel)
     static let substrate = Color(red: 0.05, green: 0.16, blue: 0.13)
     static let front = Color(red: 0.784, green: 0.204, blue: 0.204)
     static let back = Color(red: 0.302, green: 0.498, blue: 0.769)

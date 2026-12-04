@@ -662,7 +662,7 @@ struct PCBAppearancePanel: View {
                 ForEach(nets.classRows) { row in
                     HStack(spacing: 8) {
                         if row.isDefault {
-                            Color.clear.frame(width: 22, height: 14)
+                            Color.clear.frame(width: 14, height: 14)
                         } else {
                             swatch(row.color, opacity: true) { appearance.setNetclassColor(row.name, $0) }
                         }
@@ -687,25 +687,35 @@ struct PCBAppearancePanel: View {
         }
     }
 
-    /// A colour well: none shown empty; the system's colour panel to choose one, with opacity or not
+    /// A colour's swatch, as a layer's is; a net with no colour of its own has an empty, dashed one. A click opens the
+    /// system's colour panel to choose one, with opacity or not
     private func swatch(_ color: KiCadColor, opacity: Bool, set: @escaping (KiCadColor) -> Void) -> some View {
-        ColorPicker("", selection: Binding(get: {
-            color.isUnspecified ? Color.clear : Color(red: color.r, green: color.g, blue: color.b, opacity: color.a)
-        }, set: { new in
-            guard let c = NSColor(new).usingColorSpace(.sRGB) else { return }
-            set(KiCadColor(r: Double(c.redComponent), g: Double(c.greenComponent), b: Double(c.blueComponent),
-                           a: opacity ? Double(c.alphaComponent) : 1))
-        }), supportsOpacity: opacity)
-        .labelsHidden()
-        .frame(width: 22, height: 14)
-        .help("Choose a color")
+        let none = color.isUnspecified
+        return Button {
+            let now = none ? nil : NSColor(srgbRed: color.r, green: color.g, blue: color.b, alpha: color.a)
+            PCBColorPanel.shared.choose(now, opacity: opacity) { new in
+                guard let c = new.usingColorSpace(.sRGB) else { return }
+                set(KiCadColor(r: Double(c.redComponent), g: Double(c.greenComponent), b: Double(c.blueComponent),
+                               a: opacity ? Double(c.alphaComponent) : 1))
+            }
+        } label: {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(none ? Color.clear : Color(red: color.r, green: color.g, blue: color.b, opacity: max(color.a, 0.2)))
+                .frame(width: 14, height: 14)
+                .overlay(RoundedRectangle(cornerRadius: 3)
+                    .strokeBorder(none ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.separator),
+                                  style: StrokeStyle(lineWidth: none ? 1 : 0.5, dash: none ? [2, 2] : [])))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(none ? "No color of its own: click to choose one" : "Click to change its color")
     }
 
     /// The Nets tab's display option: where the nets' colours are shown
     private var netOptions: some View {
         LabeledContent("Net Colors") {
             Picker("Net Colors", selection: Binding(get: { appearance.netColorMode }, set: { appearance.setNetColorMode($0) })) {
-                Text("Everywhere").tag(NetDisplay.ColorMode.all)
+                Text("All").tag(NetDisplay.ColorMode.all)
                 Text("Unrouted").tag(NetDisplay.ColorMode.ratsnest)
                 Text("Off").tag(NetDisplay.ColorMode.off)
             }
@@ -750,4 +760,24 @@ struct PCBAppearancePanel: View {
     }
 
     static func swiftUI(_ c: KiCadColorTheme.RGBA) -> Color { Color(red: c.r, green: c.g, blue: c.b, opacity: max(c.a, 0.2)) }
+}
+
+/// The system's colour panel for a swatch: the swatch clicked last is the one its colour goes to
+@MainActor final class PCBColorPanel: NSObject {
+    static let shared = PCBColorPanel()
+    private var set: ((NSColor) -> Void)?
+
+    func choose(_ color: NSColor?, opacity: Bool, set: @escaping (NSColor) -> Void) {
+        let panel = NSColorPanel.shared
+        // (showing the swatch's colour in the panel is not a choice of it)
+        self.set = nil
+        panel.showsAlpha = opacity
+        if let color { panel.color = color }
+        panel.setTarget(self)
+        panel.setAction(#selector(changed(_:)))
+        self.set = set
+        panel.orderFront(nil)
+    }
+
+    @objc private func changed(_ sender: NSColorPanel) { set?(sender.color) }
 }
