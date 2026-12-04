@@ -10,7 +10,8 @@ on:
 jobs:
   build:
     runs-on: macos-latest
-    timeout-minutes: 60
+    # a run takes about half an hour; a slow runner has taken over twice that, and was cut off while rendering screenshots
+    timeout-minutes: 100
     permissions:
       contents: write
     defaults:
