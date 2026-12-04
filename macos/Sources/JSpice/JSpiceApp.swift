@@ -38,13 +38,93 @@ struct JSpiceApp: App {
         }
         .defaultSize(width: 1320, height: 840)
         .commands { CircuitCommands() }
+        Settings { SettingsView() }
     }
 }
 
+/// The menus, each with what belongs to it: File opens examples and imports and exports; View chooses what the window
+/// shows; Simulation runs the circuit; Circuit edits the schematic; PCB works on the board
 struct CircuitCommands: Commands {
     @FocusedObject private var editor: EditorState?
 
     var body: some Commands {
+        // File: examples, and everything that comes in from or goes out to another program
+        CommandGroup(after: .newItem) {
+            Menu("Open Example") {
+                ForEach(Examples.all) { example in
+                    Button(example.title) { editor?.load(example) }
+                }
+            }
+            .disabled(editor == nil)
+        }
+        CommandGroup(replacing: .importExport) {
+            Menu("Import") {
+                Button("SPICE Netlist…") { editor?.importSpice() }
+                Button("Schematic from Image or PDF…") { editor?.importSchematic() }
+                Divider()
+                Button("Maker's Model…") { editor?.importMakerModel() }
+                Menu("Download Maker's Model") {
+                    ForEach(MakerModelCatalog.models) { model in
+                        Button("\(model.part) — \(model.maker)") { editor?.downloadMakerModel(model) }
+                    }
+                }
+            }
+            .disabled(editor == nil)
+            Menu("Export") {
+                Button("Image…") { editor?.exportImage() }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
+                Button("Schematic PDF…") { editor?.exportSchematicPDF() }
+                Divider()
+                Button("Sound…") { editor?.exportSound() }
+                Button("Audio Unit…") { editor?.exportAudioUnit() }
+                Divider()
+                Button("SPICE Netlist…") { editor?.exportSpice() }
+                Button("KiCad Netlist…") { editor?.exportKiCad() }
+                Button("KiCad Schematic…") { editor?.exportKiCadSchematic() }
+            }
+            .disabled(editor == nil)
+        }
+        CommandGroup(after: .pasteboard) {
+            // (on the board, KiCad's Duplicate: PCBClipboard.swift)
+            Button("Duplicate") {
+                if editor?.board == .pcb {
+                    editor?.pcbCommand { $0.editing.duplicateSelection(footprints: $0.selectedFootprints) }
+                } else {
+                    editor?.duplicateSelection()
+                }
+            }
+            .keyboardShortcut("d", modifiers: .command)
+            .disabled(editor == nil || (editor?.board != .pcb && editor?.selection.isEmpty ?? true))
+        }
+        // View: which view of the circuit, what the schematic shows, and the zoom of whichever is shown
+        CommandGroup(after: .toolbar) {
+            ForEach(Array(BoardKind.allCases.enumerated()), id: \.element) { index, kind in
+                Toggle(kind.rawValue, isOn: Binding(get: { editor?.board == kind }, set: { if $0 { editor?.board = kind } }))
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                    .disabled(editor == nil)
+            }
+            Divider()
+            Toggle("Front Panel", isOn: Binding(get: { editor?.showPanel ?? false }, set: { editor?.showPanel = $0 }))
+                .disabled(editor?.board != .schematic)
+            Toggle("Current Flow", isOn: Binding(get: { editor?.showCurrent ?? false }, set: { editor?.showCurrent = $0 }))
+                .disabled(editor?.board != .schematic)
+            Toggle("Part Names and Values", isOn: Binding(get: { editor?.showValues ?? false }, set: { editor?.showValues = $0 }))
+                .disabled(editor?.board != .schematic)
+            Toggle("Inspector", isOn: Binding(get: { editor?.showInspector ?? false }, set: { editor?.showInspector = $0 }))
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .disabled(editor == nil)
+            Divider()
+            Button("Zoom In") { editor?.zoomCommand(by: 1.25) }
+                .keyboardShortcut("=", modifiers: .command)
+                .disabled(editor == nil)
+            Button("Zoom Out") { editor?.zoomCommand(by: 0.8) }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(editor == nil)
+            Button("Zoom to Fit") { editor?.zoomCommand(by: nil) }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(editor == nil)
+            Divider()
+        }
         CommandMenu("Simulation") {
             Button("Run or Pause") { editor?.simulation.toggleRunning() }
                 .keyboardShortcut(.return, modifiers: .command)
@@ -60,6 +140,12 @@ struct CircuitCommands: Commands {
             .disabled(editor == nil)
         }
         CommandMenu("Circuit") {
+            Button("Add Part…") { editor?.showQuickAdd = true }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(editor == nil)
+            Button("New Part…") { editor?.showNewPart = true }
+                .disabled(editor == nil)
+            Divider()
             Button("Rotate") { editor?.rotateSelection() }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(editor?.selection.isEmpty ?? true)
@@ -68,6 +154,7 @@ struct CircuitCommands: Commands {
                 .disabled(!(editor?.canFlipSelection ?? false))
             Button("Delete") { editor?.deleteSelection() }
                 .disabled(editor?.selection.isEmpty ?? true)
+            Divider()
             Button("Tidy Up") { editor?.tidyUp() }
                 .keyboardShortcut("t", modifiers: [.command, .option])
                 .disabled(editor?.circuit.elements.isEmpty ?? true)
@@ -75,10 +162,9 @@ struct CircuitCommands: Commands {
                 .keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(editor?.circuit.elements.isEmpty ?? true)
             Divider()
-            Button("Add Part…") { editor?.showQuickAdd = true }
-                .keyboardShortcut("k", modifiers: .command)
+            Button("Check Schematic") { editor?.checkSchematic() }
                 .disabled(editor == nil)
-            Button("New Part…") { editor?.showNewPart = true }
+            Button("Title Block…") { editor?.schematicSheet = .titleBlock }
                 .disabled(editor == nil)
             Divider()
             Button("Edit Sketch…") {
@@ -94,46 +180,6 @@ struct CircuitCommands: Commands {
             .disabled(editor?.selectedMicrocontroller == nil)
             Button("Chip Support…") { editor?.showChipSupport = true }
                 .disabled(editor == nil)
-            Divider()
-            Toggle("Allow AI Control (MCP)", isOn: Binding(
-                get: { AutomationBridge.shared.isEnabled },
-                set: { AutomationBridge.shared.isEnabled = $0 }
-            ))
-            Button("Copy MCP Server Configuration") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(AutomationBridge.clientConfiguration, forType: .string)
-            }
-            Divider()
-            Button("Export Image…") { editor?.exportImage() }
-                .keyboardShortcut("e", modifiers: [.command, .shift])
-                .disabled(editor == nil)
-            Button("Export Sound…") { editor?.exportSound() }
-                .disabled(editor == nil)
-            Button("Export as Audio Unit…") { editor?.exportAudioUnit() }
-                .disabled(editor == nil)
-            Divider()
-            Button("Import SPICE Netlist…") { editor?.importSpice() }
-                .disabled(editor == nil)
-            Button("Import Maker's Model…") { editor?.importMakerModel() }
-                .disabled(editor == nil)
-            Menu("Download Maker's Model") {
-                ForEach(MakerModelCatalog.models) { model in
-                    Button("\(model.part) — \(model.maker)") { editor?.downloadMakerModel(model) }
-                }
-            }
-            .disabled(editor == nil)
-            Button("Import Schematic from Image or PDF…") { editor?.importSchematic() }
-                .disabled(editor == nil)
-            Button("Forget Anthropic API Key") { APIKeyStore.remove() }
-            Button("Export SPICE Netlist…") { editor?.exportSpice() }
-                .disabled(editor == nil)
-            Divider()
-            Menu("Examples") {
-                ForEach(Examples.all) { example in
-                    Button(example.title) { editor?.load(example) }
-                }
-            }
-            .disabled(editor == nil)
         }
         CommandMenu("PCB") {
             Button(editor?.board == .pcb ? "Show Schematic" : "Show PCB") {
@@ -147,8 +193,6 @@ struct CircuitCommands: Commands {
                 .disabled(editor == nil)
             Button("Edit Board in KiCad") { editor?.pcbCommand { $0.openInKiCad() } }
                 .keyboardShortcut("k", modifiers: [.command, .option])
-                .disabled(editor == nil)
-            Button("Check Design Rules") { editor?.pcbCommand { $0.checkDesignRules() } }
                 .disabled(editor == nil)
             Divider()
             // (KiCad's Paste Special, Create Array and Align and Distribute: PCBClipboard.swift, PCBArray.swift)
@@ -164,6 +208,18 @@ struct CircuitCommands: Commands {
                 }
             }
             .disabled(editor?.board != .pcb)
+            Divider()
+            // checking it
+            Button("Check Design Rules") { editor?.pcbCommand { $0.checkDesignRules() } }
+                .disabled(editor == nil)
+            Menu("Board House Limits") {
+                ForEach(KiCadFabrication.Maker.allCases.filter { !$0.services.isEmpty }) { maker in
+                    Button(maker.title + "…") { editor?.pcbCommand { $0.limitsSheet = maker } }
+                }
+            }
+            .disabled(editor?.board != .pcb)
+            Divider()
+            // having it made
             Menu("Fabrication Files") {
                 ForEach(KiCadFabrication.Maker.allCases.filter { $0 != .generic }) { maker in
                     Button(maker.title + "…") { editor?.pcbCommand { $0.fabricate(maker) } }
@@ -184,54 +240,71 @@ struct CircuitCommands: Commands {
             .disabled(editor == nil)
             Button("Panelize…") { editor?.pcbCommand { $0.panelSheet = true } }
                 .disabled(editor?.board != .pcb)
+            Divider()
+            // and building it
             Button("Parts, Stock and Prices…") { editor?.pcbCommand { $0.sourcingSheet = true } }
                 .disabled(editor?.board != .pcb)
             Button("Hand Assembly") { editor?.pcbCommand { $0.assembly.active.toggle() } }
                 .disabled(editor?.board != .pcb)
-            Menu("Board House Limits") {
-                ForEach(KiCadFabrication.Maker.allCases.filter { !$0.services.isEmpty }) { maker in
-                    Button(maker.title + "…") { editor?.pcbCommand { $0.limitsSheet = maker } }
-                }
-            }
-            .disabled(editor?.board != .pcb)
-            Divider()
-            Button("Export KiCad Netlist…") { editor?.exportKiCad() }
-                .disabled(editor == nil)
-            Button("Export KiCad Schematic…") { editor?.exportKiCadSchematic() }
-                .disabled(editor == nil)
-            Button("Export Schematic PDF…") { editor?.exportSchematicPDF() }
-                .disabled(editor == nil)
-            Divider()
-            Button("Check Schematic") { editor?.checkSchematic() }
-                .disabled(editor == nil)
-            Button("Title Block…") { editor?.schematicSheet = .titleBlock }
-                .disabled(editor == nil)
-        }
-        CommandGroup(after: .pasteboard) {
-            // (on the board, KiCad's Duplicate: PCBClipboard.swift)
-            Button("Duplicate") {
-                if editor?.board == .pcb {
-                    editor?.pcbCommand { $0.editing.duplicateSelection(footprints: $0.selectedFootprints) }
-                } else {
-                    editor?.duplicateSelection()
-                }
-            }
-            .keyboardShortcut("d", modifiers: .command)
-            .disabled(editor == nil || (editor?.board != .pcb && editor?.selection.isEmpty ?? true))
         }
         CommandGroup(replacing: .help) {
             Button("Keyboard Shortcuts") { editor?.showShortcuts = true }
                 .keyboardShortcut("/", modifiers: .command)
                 .disabled(editor == nil)
         }
-        CommandGroup(after: .toolbar) {
-            Button("Zoom In") { editor?.changeZoom(by: 1.25) }
-                .keyboardShortcut("=", modifiers: .command)
-            Button("Zoom Out") { editor?.changeZoom(by: 0.8) }
-                .keyboardShortcut("-", modifiers: .command)
-            Button("Zoom to Fit") { editor?.requestFit() }
-                .keyboardShortcut("0", modifiers: .command)
-            Divider()
+    }
+}
+
+/// JSpice ▸ Settings: what holds for the app whatever circuit is open: AI control, and the keys kept in the keychain
+struct SettingsView: View {
+    @State private var aiControl = AutomationBridge.shared.isEnabled
+    @State private var copied = false
+    @State private var anthropicKey = APIKeyStore.isStored
+    @State private var supplierKeys = Dictionary(uniqueKeysWithValues: PartSupplier.allCases.map { ($0, SourcingKeychain.hasAll($0)) })
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Allow AI control (MCP)", isOn: $aiControl)
+                    .onChange(of: aiControl) { _, on in AutomationBridge.shared.isEnabled = on }
+                LabeledContent("MCP server configuration") {
+                    Button(copied ? "Copied" : "Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(AutomationBridge.clientConfiguration, forType: .string)
+                        copied = true
+                    }
+                }
+            } header: {
+                Text("AI control")
+            } footer: {
+                Text("An AI agent such as Claude can build, simulate and measure the circuit in the front window. Paste the configuration into the agent's MCP settings.")
+            }
+            Section {
+                LabeledContent("Anthropic API key") { keyStatus(anthropicKey) { APIKeyStore.remove(); anthropicKey = false } }
+                ForEach(PartSupplier.allCases) { supplier in
+                    LabeledContent(supplier.title) {
+                        keyStatus(supplierKeys[supplier] ?? false) {
+                            SourcingKeychain.remove(supplier)
+                            supplierKeys[supplier] = false
+                        }
+                    }
+                }
+            } header: {
+                Text("Keys")
+            } footer: {
+                Text("Kept in your login keychain. The Anthropic key reads a schematic from an image or PDF; a supplier's looks up parts' stock and prices. Each is asked for when first needed.")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private func keyStatus(_ stored: Bool, forget: @escaping () -> Void) -> some View {
+        if stored {
+            Button("Forget", action: forget)
+        } else {
+            Text("Not set").foregroundStyle(.secondary)
         }
     }
 }

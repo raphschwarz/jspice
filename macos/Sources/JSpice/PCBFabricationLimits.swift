@@ -219,26 +219,3 @@ struct PCBFabricationLimitsSheet: View {
         }
     }
 }
-
-/// The board houses whose limits are known, for the limits sheet: a menu of them
-struct PCBFabricationLimitsMenu: View {
-    @ObservedObject var board: BoardController
-
-    var body: some View {
-        Menu {
-            ForEach(KiCadFabrication.Maker.allCases.filter { !$0.services.isEmpty }) { maker in
-                Button(maker.title + "…") { board.limitsSheet = maker }
-            }
-        } label: {
-            Label("Board House Limits", systemImage: "ruler")
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
-        .fixedSize()
-        .disabled(board.busy != nil)
-        .help("A board house's manufacturing limits against the board's rules, and applied to them")
-        .sheet(item: $board.limitsSheet) { maker in
-            PCBFabricationLimitsSheet(board: board, maker: maker)
-        }
-    }
-}

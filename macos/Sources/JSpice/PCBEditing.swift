@@ -968,7 +968,7 @@ final class PCBEditing: ObservableObject {
                 if !edit.refilled { await fillZonesNow() }
             case .violatesDRC:
                 NSSound.beep()
-                message = "Via location violates DRC."
+                message = "A via there would break the design rules."
             case .ambiguous(let nets):
                 viaNetChoice = (p, nets)
             }

@@ -62,7 +62,7 @@ struct PCBSourcingSheet: View {
             HStack(alignment: .top, spacing: 20) {
                 Grid(alignment: .leading, verticalSpacing: 6) {
                     GridRow {
-                        Text("Supplier")
+                        Text("Supplier").gridColumnAlignment(.trailing)
                         Picker("", selection: $supplierName) {
                             ForEach(PartSupplier.allCases) { Text($0.title).tag($0.rawValue) }
                         }
@@ -70,13 +70,13 @@ struct PCBSourcingSheet: View {
                         .frame(width: 180)
                     }
                     GridRow {
-                        Text("Boards")
+                        Text("Boards").gridColumnAlignment(.trailing)
                         Stepper(value: $boards, in: 1...100_000) {
                             TextField("", value: $boards, format: .number).frame(width: 70)
                         }
                     }
                     GridRow {
-                        Text("Deliver to")
+                        Text("Deliver to").gridColumnAlignment(.trailing)
                         HStack {
                             TextField("Country", text: $country).frame(width: 44)
                             Text("in")
@@ -85,7 +85,7 @@ struct PCBSourcingSheet: View {
                     }
                     .help("The country (ISO code, US, FR) and currency (USD, EUR) prices are given for. Mouser gives them in its account's currency.")
                     GridRow {
-                        Text("")
+                        Text("").gridColumnAlignment(.trailing)
                         Toggle("Authorized sellers only", isOn: $authorizedOnly)
                     }
                 }

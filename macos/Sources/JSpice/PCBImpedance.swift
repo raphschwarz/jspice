@@ -78,7 +78,7 @@ struct PCBImpedanceSheet: View {
             } else {
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                     GridRow {
-                        Text("Tracks")
+                        Text("Tracks").gridColumnAlignment(.trailing)
                         Picker("", selection: $differential) {
                             Text("Single track").tag(false)
                             Text("Differential pair").tag(true)
@@ -88,15 +88,15 @@ struct PCBImpedanceSheet: View {
                         .frame(width: 260)
                     }
                     GridRow {
-                        Text("Layer")
+                        Text("Layer").gridColumnAlignment(.trailing)
                         Picker("", selection: $layer) {
-                            ForEach(copperLayers, id: \.self) { Text($0).tag($0) }
+                            ForEach(copperLayers, id: \.self) { Text(PCBNames.layer($0)).tag($0) }
                         }
                         .labelsHidden()
                         .frame(width: 160)
                     }
                     GridRow {
-                        Text("Structure")
+                        Text("Structure").gridColumnAlignment(.trailing)
                         Text(structure).foregroundStyle(.secondary)
                     }
                     if !(microstrip && layer == "F.Cu") {
@@ -121,7 +121,7 @@ struct PCBImpedanceSheet: View {
                     }
                     if differential {
                         GridRow {
-                            Text("Work out")
+                            Text("Work out").gridColumnAlignment(.trailing)
                             Picker("", selection: $solveGap) {
                                 Text("The width, at this gap").tag(false)
                                 Text("The gap, at this width").tag(true)

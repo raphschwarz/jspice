@@ -367,7 +367,7 @@ struct PCBFootprintEditorSheet: View {
                 .labelsHidden().fixedSize()
                 .help("Select and drag items; place pads (from the last pad placed, numbered on); draw lines, rectangles and circles on the layer chosen; place texts; renumber pads by clicking them in order")
                 Picker("Layer", selection: $model.layer) {
-                    ForEach(PCBFootprintEditorModel.layers, id: \.self) { Text($0).tag($0) }
+                    ForEach(PCBFootprintEditorModel.layers, id: \.self) { Text(PCBNames.layer($0)).tag($0) }
                 }
                 .labelsHidden().fixedSize()
                 if model.tool == .text {
@@ -588,7 +588,7 @@ private struct PCBFootprintEditorPanel: View {
                 Text("Checks").font(.headline)
                 Spacer()
                 Button("Check Footprint") { model.check() }
-                    .help("The checks KiCad's footprint checker makes: courtyards, attributes, pads, shorting pads, net ties, silkscreen clipped by the mask")
+                    .help("Check the footprint: courtyards, attributes, pads, shorting pads, net ties, silkscreen clipped by the mask")
             }
             if let violations = model.violations {
                 // (as the checker's dialog lists them: errors, then warnings, those its severities ignore left out)
@@ -616,11 +616,11 @@ private struct PCBFootprintEditorPanel: View {
             Text("Save").font(.headline)
             if model.editor?.link != nil {
                 Button("Update Footprint on Board") { model.save() }
-                    .help("The board's footprint exchanged for this one, as KiCad's footprint editor saves a footprint from the board")
+                    .help("Replace the board's footprint with this one")
             } else {
                 Button("Save to \(model.editor?.libraryName ?? "its library")") { model.save() }
                     .disabled(model.library?.libraries[model.editor?.libraryName ?? ""] == nil)
-                    .help("The footprint written into its library as KiCad writes it")
+                    .help("Save the footprint into its library")
             }
             if let library = model.library {
                 Picker("Library", selection: $model.saveAsLibrary) {

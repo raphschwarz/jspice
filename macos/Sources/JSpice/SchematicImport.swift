@@ -18,6 +18,13 @@ enum APIKeyStore {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Whether one is kept in the keychain (not the environment's)
+    static var isStored: Bool {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                    kSecMatchLimit as String: kSecMatchLimitOne]
+        return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+    }
+
     static func save(_ key: String) {
         remove()
         let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,

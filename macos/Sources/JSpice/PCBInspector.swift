@@ -63,6 +63,40 @@ struct PCBPartSection: View {
                         }
                         .help("Which way round the electrolytic goes on the board: settled by the circuit's resting voltages when it first went on, and kept as the circuit changes")
                     }
+                    if Self.transistors.contains(element.kind) {
+                        LabeledContent("Pinout") {
+                            TextField("Pinout", text: $pinout, prompt: Text(element.kind == .npn || element.kind == .pnp ? "EBC" : "GDS"))
+                                .labelsHidden()
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 80)
+                                .onSubmit {
+                                    let legs = pinout.uppercased().trimmingCharacters(in: .whitespaces)
+                                    editor.editBoard("Change Pinout") { $0.pinouts[id] = legs.isEmpty ? nil : legs }
+                                }
+                        }
+                        .help("The legs in the order of the footprint's pads, where the transistor's own order is not its footprint's: EBC, CBE, BCE; GDS, DGS")
+                    }
+                }
+            } header: {
+                Text("Board")
+            } footer: {
+                if part == nil { Text("Wired to the board from elsewhere.") }
+            }
+            .sheet(isPresented: $choosing) {
+                FootprintPicker(board: board, current: part?.footprint ?? "", filters: element.part?.symbol.footprintFilters ?? []) { setFootprint($0) }
+            }
+            .onAppear {
+                footprint = part?.footprint ?? ""
+                pinout = design.pinouts[id] ?? ""
+                partNumber = design.partNumbers[id] ?? ""
+                mpn = design.manufacturerPartNumbers[id] ?? ""
+                manufacturer = design.manufacturers[id] ?? ""
+            }
+            .onChange(of: part?.footprint) { _, value in if !footprintFocused { footprint = value ?? "" } }
+            // what the part is bought as: looked up by Parts, Stock and Prices, and written to the board and its
+            // bill of materials
+            if part != nil {
+                Section("Sourcing") {
                     LabeledContent("LCSC part") {
                         TextField("LCSC part", text: $partNumber, prompt: Text("C25804"))
                             .labelsHidden()
@@ -96,36 +130,8 @@ struct PCBPartSection: View {
                             }
                     }
                     .help("The part's manufacturer: the board's Manufacturer field")
-                    if Self.transistors.contains(element.kind) {
-                        LabeledContent("Pinout") {
-                            TextField("Pinout", text: $pinout, prompt: Text(element.kind == .npn || element.kind == .pnp ? "EBC" : "GDS"))
-                                .labelsHidden()
-                                .multilineTextAlignment(.trailing)
-                                .frame(maxWidth: 80)
-                                .onSubmit {
-                                    let legs = pinout.uppercased().trimmingCharacters(in: .whitespaces)
-                                    editor.editBoard("Change Pinout") { $0.pinouts[id] = legs.isEmpty ? nil : legs }
-                                }
-                        }
-                        .help("The legs in the order of the footprint's pads, where the transistor's own order is not its footprint's: EBC, CBE, BCE; GDS, DGS")
-                    }
                 }
-            } header: {
-                Text("Board")
-            } footer: {
-                if part == nil { Text("Wired to the board from elsewhere.") }
             }
-            .sheet(isPresented: $choosing) {
-                FootprintPicker(board: board, current: part?.footprint ?? "", filters: element.part?.symbol.footprintFilters ?? []) { setFootprint($0) }
-            }
-            .onAppear {
-                footprint = part?.footprint ?? ""
-                pinout = design.pinouts[id] ?? ""
-                partNumber = design.partNumbers[id] ?? ""
-                mpn = design.manufacturerPartNumbers[id] ?? ""
-                manufacturer = design.manufacturers[id] ?? ""
-            }
-            .onChange(of: part?.footprint) { _, value in if !footprintFocused { footprint = value ?? "" } }
         }
     }
 

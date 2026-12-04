@@ -81,7 +81,7 @@ struct PCBStackupSheet: View {
             Text("Board Finish").font(.headline)
             Grid(alignment: .leading, verticalSpacing: 6) {
                 GridRow {
-                    Text("Copper finish")
+                    Text("Copper finish").gridColumnAlignment(.trailing)
                     Picker("", selection: $stackup.finish) {
                         ForEach(options(BoardStackup.finishes, current: stackup.finish), id: \.self) { Text($0).tag($0) }
                     }
@@ -89,11 +89,11 @@ struct PCBStackupSheet: View {
                     .frame(width: 200)
                 }
                 GridRow {
-                    Text("")
+                    Text("").gridColumnAlignment(.trailing)
                     Toggle("Impedance controlled", isOn: $stackup.dielectricConstraints)
                 }
                 GridRow {
-                    Text("Edge card connectors")
+                    Text("Edge card connectors").gridColumnAlignment(.trailing)
                     Picker("", selection: $stackup.edgeConnector) {
                         Text("None").tag(0)
                         Text("Yes").tag(1)
@@ -103,7 +103,7 @@ struct PCBStackupSheet: View {
                     .frame(width: 200)
                 }
                 GridRow {
-                    Text("")
+                    Text("").gridColumnAlignment(.trailing)
                     Toggle("Plated board edge", isOn: $stackup.edgePlating)
                 }
             }
@@ -137,7 +137,7 @@ struct PCBStackupSheet: View {
     private func row(_ i: Int, _ j: Int) -> some View {
         let item = stackup.items[i]
         GridRow {
-            Text(j == 0 ? item.layer ?? "Dielectric \(item.dielectricID)" : "").lineLimit(1)
+            Text(j == 0 ? item.layer.map(PCBNames.layer) ?? "Dielectric \(item.dielectricID)" : "").lineLimit(1)
             if item.kind == .dielectric && j == 0 {
                 Picker("", selection: $stackup.items[i].typeName) {
                     Text("core").tag("core")
@@ -219,7 +219,7 @@ struct PCBStackupSheet: View {
                 Image(systemName: "list.bullet")
             }
             .frame(width: 28)
-            .help("One of KiCad's materials, its epsilon R and loss tangent with it")
+            .help("A standard material, with its epsilon R and loss tangent")
         }
     }
 }
@@ -232,9 +232,9 @@ struct PCBSetupEditorsRow: View {
     var body: some View {
         HStack {
             Button("Physical Stackup…") { editing.openStackup() }
-                .help("Each layer's thickness, material, epsilon R, loss tangent and colour, a dielectric's sublayers, and the board's finish and edges, as KiCad's Board Setup edits them: the board's thickness, and the heights a length tuning counts for vias, follow")
+                .help("Each layer's thickness, material, epsilon R, loss tangent and color, a dielectric's sublayers, and the board's finish and edges; the board's thickness, and the via heights that length tuning counts, follow")
             Button("Custom Rules…") { editing.openRulesEditor() }
-                .help("The board's rules file (its .kicad_dru), edited and checked as KiCad's Board Setup checks it, and saved beside the project: routing, checks and fills go by it")
+                .help("The board's rules file (its .kicad_dru), edited, checked and saved beside the project: routing, checks and fills go by it")
         }
         .disabled(editing.isRouting || board.busy != nil)
     }

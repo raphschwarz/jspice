@@ -57,20 +57,33 @@ struct ZoomControl: View {
     @ObservedObject var editor: EditorState
 
     var body: some View {
+        ZoomCapsule(label: "\(Int((editor.zoom * 100).rounded())) %", zoomOut: { editor.changeZoom(by: 0.8) },
+                    fit: { editor.requestFit() }, zoomIn: { editor.changeZoom(by: 1.25) })
+    }
+}
+
+/// Zoom out, to fit (the zoom shown, clicked) and in, on the canvas's corner: the schematic's and the board's alike
+struct ZoomCapsule: View {
+    let label: String
+    let zoomOut: () -> Void
+    let fit: () -> Void
+    let zoomIn: () -> Void
+
+    var body: some View {
         HStack(spacing: 0) {
-            Button { editor.changeZoom(by: 0.8) } label: {
+            Button(action: zoomOut) {
                 Image(systemName: "minus").frame(width: 26, height: 24)
             }
             .help("Zoom out (⌘−)")
             Divider().frame(height: 14)
-            Button { editor.requestFit() } label: {
-                Text("\(Int((editor.zoom * 100).rounded())) %")
+            Button(action: fit) {
+                Text(label)
                     .monospacedDigit()
                     .frame(width: 52, height: 24)
             }
             .help("Zoom to fit (⌘0)")
             Divider().frame(height: 14)
-            Button { editor.changeZoom(by: 1.25) } label: {
+            Button(action: zoomIn) {
                 Image(systemName: "plus").frame(width: 26, height: 24)
             }
             .help("Zoom in (⌘=)")
@@ -317,6 +330,8 @@ struct ShortcutsSheet: View {
             ("⌥⌘T", "Tidy up the drawing"),
         ]),
         ("View and simulation", [
+            ("⌘1 … ⌘5", "Schematic, breadboard, stripboard, perfboard, PCB"),
+            ("⌥⌘I", "Show or hide the inspector"),
             ("⌘=  ⌘−  ⌘0", "Zoom in, out, to fit"),
             ("Scroll, pinch", "Pan, zoom"),
             ("Space  ⌘↩", "Run or pause"),

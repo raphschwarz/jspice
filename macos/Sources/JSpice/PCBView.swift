@@ -17,9 +17,11 @@ struct PCBView: View {
     @State private var scale: CGFloat?
     @AppStorage("pcbSide") private var sideName = PCBSide.front.rawValue
     private var side: PCBSide { PCBSide(rawValue: sideName) ?? .front }
-    /// Whether the Appearance panel and the Net Inspector are shown
-    @AppStorage("pcbAppearancePanel") private var showsAppearance = true
+    /// Whether the Net Inspector is shown
     @AppStorage("pcbNetInspector") private var showsNetInspector = false
+    /// What the panel beside the board shows: the board's state and what to do with it (0), or the Appearance
+    /// panel's layers (1), objects (2) or nets (3)
+    @AppStorage("pcbPanelTab") private var panelTab = 0
 
     var body: some View {
         HStack(spacing: 0) {
@@ -32,55 +34,83 @@ struct PCBView: View {
                     PCBNetInspector(appearance: board.appearance, picture: board.picture).frame(height: 230)
                 }
             }
-            if showsAppearance && board.availability == .board {
-                Divider()
-                PCBAppearancePanel(appearance: board.appearance, sideName: $sideName).frame(width: 230)
-            }
+            // (the sheets the PCB menu and the Board tab open: here, so that they open whatever the panel shows)
+            .sheet(isPresented: $board.panelSheet) { PCBPanelSheet(board: board) }
             Divider()
-            PCBSidePanel(editor: editor, board: board).frame(width: 300)
+            // one panel beside the board: its state and what to do with it, or how it is shown
+            VStack(spacing: 0) {
+                if board.availability == .board {
+                    Picker("Panel", selection: $panelTab) {
+                        Text("Board").tag(0)
+                        Text("Layers").tag(1)
+                        Text("Objects").tag(2)
+                        Text("Nets").tag(3)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(8)
+                    .help("The board's state, checks and files; or its layers, objects and nets: which are shown, and how")
+                    Divider()
+                }
+                if panelTab > 0 && board.availability == .board {
+                    PCBAppearancePanel(appearance: board.appearance, sideName: $sideName, tab: panelTab - 1)
+                } else {
+                    PCBSidePanel(editor: editor, board: board)
+                }
+            }
+            .frame(width: 300)
+            // (the hand assembly's list is the Board tab's)
+            .onReceive(board.assembly.$active) { active in if active { panelTab = 0 } }
+            .sheet(isPresented: $board.sourcingSheet) { PCBSourcingSheet(board: board) }
+        }
+        .sheet(item: $board.limitsSheet) { maker in PCBFabricationLimitsSheet(board: board, maker: maker) }
+        // View ▸ Zoom In, Zoom Out and Zoom to Fit
+        .onChange(of: editor.pcbZoomSerial) { _, _ in
+            if let factor = editor.pcbZoomFactor { zoom(by: factor) } else { scale = nil }
         }
     }
 
+    /// Above the board: the tools and what acts on the whole board on the left, how the board is looked at on the
+    /// right; under them the options of the tool chosen, a row of its own that scrolls sideways before it crowds
     private var bar: some View {
-        HStack(spacing: 10) {
-            if board.availability == .board {
-                PCBEditBar(editing: board.editing, sizes: board.predefinedSizes)
-                Divider().frame(height: 18)
-                Picker("Side", selection: $sideName) {
-                    ForEach(PCBSide.allCases) { Text($0.title).tag($0.rawValue) }
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                if board.availability == .board {
+                    PCBEditBar(editing: board.editing, sizes: board.predefinedSizes, part: .tools)
                 }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .help("Look at the board from the top, or from underneath (mirrored)")
-                Button { zoom(by: 0.8) } label: { Image(systemName: "minus.magnifyingglass") }
-                    .help("Zoom out")
-                Button { zoom(by: 1.25) } label: { Image(systemName: "plus.magnifyingglass") }
-                    .help("Zoom in")
-                Button { scale = nil } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass") }
-                    .help("Fit the board in the window")
-                Divider().frame(height: 18)
-                Toggle(isOn: $showsAppearance) { Image(systemName: "square.3.layers.3d") }
-                    .toggleStyle(.button)
-                    .help("Show the Appearance panel: the board's layers and objects, which are shown, and the active layer")
-                Toggle(isOn: $showsNetInspector) { Image(systemName: "list.bullet.rectangle") }
-                    .toggleStyle(.button)
-                    .help("Show the Net Inspector: the board's nets and their lengths")
-                Button { board.editing.open3DView(boardFile: board.boardFile, title: board.boardName) } label: { Image(systemName: "cube") }
-                    .help("3D View: the board as KiCad's 3D viewer builds it, with its footprints' VRML models, in a window of its own")
+                if let busy = board.busy {
+                    ProgressView().controlSize(.small)
+                    Text(busy).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if board.availability == .board {
+                    Picker("Side", selection: $sideName) {
+                        ForEach(PCBSide.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("Look at the board from the top, or from underneath (mirrored)")
+                    Toggle(isOn: $showsNetInspector) { Image(systemName: "list.bullet.rectangle") }
+                        .toggleStyle(.button)
+                        .help("Show the Net Inspector: the board's nets and their lengths")
+                    Button { board.editing.open3DView(boardFile: board.boardFile, title: board.boardName) } label: { Image(systemName: "cube") }
+                        .help("3D View: the board with its footprints' 3D models, in a window of its own")
+                }
             }
-            if let busy = board.busy {
-                ProgressView().controlSize(.small)
-                Text(busy).font(.callout).foregroundStyle(.secondary)
-            }
-            Spacer()
+            .buttonStyle(.borderless)
+            .padding(.horizontal, 12)
+            .frame(height: 34)
             if board.availability == .board {
-                Button("Edit in KiCad", systemImage: "square.and.pencil") { board.openInKiCad() }
-                    .help("Lay out and route the board in KiCad's PCB editor: what you change there comes back here, and what you change in the schematic goes there")
+                Divider()
+                ScrollView(.horizontal, showsIndicators: false) {
+                    PCBEditBar(editing: board.editing, sizes: board.predefinedSizes, part: .options)
+                        .buttonStyle(.borderless)
+                        .padding(.horizontal, 12)
+                }
+                .frame(height: 30)
             }
         }
-        .buttonStyle(.borderless)
-        .padding(.horizontal, 12)
-        .frame(height: 34)
     }
 
     @ViewBuilder private var content: some View {
@@ -114,6 +144,12 @@ struct PCBView: View {
                 ProgressView("Reading the board…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+
+    /// The board's size on the screen against the size that fits the window
+    private var zoomLabel: String {
+        guard let scale, let fitted, fitted > 0 else { return "Fit" }
+        return "\(Int((scale / fitted * 100).rounded())) %"
     }
 
     private func zoom(by factor: CGFloat) {
@@ -150,6 +186,11 @@ struct PCBView: View {
         }
         .background(PCBPainter.background)
         .overlay(alignment: .bottomLeading) { PCBEditMessage(editing: board.editing) }
+        // (the zoom on the board itself, bottom right, where the schematic has its own)
+        .overlay(alignment: .bottomTrailing) {
+            ZoomCapsule(label: zoomLabel, zoomOut: { zoom(by: 0.8) }, fit: { scale = nil }, zoomIn: { zoom(by: 1.25) })
+                .padding(12)
+        }
     }
 
     private func selectedFootprints(_ picture: KiCadBoardPicture) -> Set<String> {
@@ -234,7 +275,8 @@ struct PCBPainter {
     /// What the Appearance panel shows of the board and how, the nets highlighted (none: everything, as it is)
     var display: PCBDisplay?
 
-    static let background = Color(red: 0, green: 0.063, blue: 0.137)
+    /// Round the board: a neutral dark, as the window's own dark surfaces are (not KiCad's blue-black)
+    static let background = Color(white: 0.11)
     static let substrate = Color(red: 0.05, green: 0.16, blue: 0.13)
     static let front = Color(red: 0.784, green: 0.204, blue: 0.204)
     static let back = Color(red: 0.302, green: 0.498, blue: 0.769)
@@ -944,9 +986,14 @@ struct PCBEditPainter {
 
 /// The tools of the PCB view, and the routing tool's layer and width; undo and redo of what was done here
 struct PCBEditBar: View {
+    /// The bar's two rows: the tools and what acts on the whole board, always the same; and under them the options of
+    /// the tool chosen and of what is selected
+    enum Part { case tools, options }
+
     @ObservedObject var editing: PCBEditing
     /// The project's pre-defined sizes, which the width menu offers as KiCad's does
     var sizes = KiCadProject.PredefinedSizes()
+    var part = Part.tools
 
     static func trackTitle(_ width: Double) -> String { String(format: "Track %g mm", width) }
     static func viaTitle(_ via: KiCadProject.PredefinedSizes.Via) -> String { String(format: "Via %g mm, hole %g mm", via.diameter, via.drill) }
@@ -962,41 +1009,31 @@ struct PCBEditBar: View {
     static func help(_ tool: PCBEditing.Tool) -> String {
         switch tool {
         case .select:
-            return "Select and move parts (drag; R rotates, F flips), select tracks and vias (⌫ deletes them); drag a track or via (or D, G at any angle) and the router moves it, as KiCad's drag"
+            return "Select and move parts (drag; R rotates, F flips), select tracks and vias (⌫ deletes them); drag a track or via (or D, G at any angle) and the router moves it"
         case .route:
             return "Route tracks (X): click a pad, click to fix, double-click to finish; V via, / posture, Esc stop"
         case .pair:
             return "Route differential pairs (6): click a pad of a pair's net (USB_P and USB_N, D+ and D-), both tracks follow at the net class's pair width and gap; V vias, / posture, Esc stop"
         case .via:
-            return "Add vias (⇧V): click to place one, as KiCad's Add Vias places it: onto the track, pad or zone there, of its net, refused where the design rules keep it off other copper"
+            return "Add vias (⇧V): click to place one onto the track, pad or zone there, of its net; refused where the design rules keep it off other copper"
         case .tune:
-            return "Tune a track's length (7), a differential pair's (8) or its skew (9), as KiCad's length tuner: click the track, move along it, click to keep the meanders; 1 2 spacing, 3 4 amplitude, Esc drops it"
+            return "Tune a track's length (7), a differential pair's (8) or its skew (9): click the track, move along it, click to keep the meanders; 1 2 spacing, 3 4 amplitude, Esc drops it"
         case .text:
-            return "Add text: click to place the words typed in beside the tool, on the layer chosen, as KiCad's Add Text places them (of the board's text style for the layer; mirrored underneath); drag a text with the select tool to move it, R turns it, ⌫ deletes it"
+            return "Add text: click to place the words typed in beside the tool, on the layer chosen (in the board's text style for the layer; mirrored underneath); drag a text with the select tool to move it, R turns it, ⌫ deletes it"
         case .footprint:
-            return "Place a footprint (A): look for one of KiCad's libraries' beside the tool, click to place it, as KiCad's Place Footprint places one (a part of the board alone, not in the schematic: a logo, a test point, a fiducial)"
+            return "Place a footprint (A): look for one of KiCad's libraries' beside the tool, click to place it (a part of the board alone, not in the schematic: a logo, a test point, a fiducial)"
         case .draw:
-            return "Draw lines, arcs, rectangles, circles and polygons (⌃⇧L, ⌃⇧A, ⌃⇧C, ⌃⇧P) on any layer, as KiCad's drawing tools draw them: of the layer's pen (W, ⇧W wider, narrower), on Board Outline the board's edge; a graphic selected shows its points to drag"
+            return "Draw lines, arcs, rectangles, circles and polygons (⌃⇧L, ⌃⇧A, ⌃⇧C, ⌃⇧P) on any layer, with the layer's pen (W, ⇧W wider, narrower); on Board Outline they are the board's edge; a graphic selected shows its points to drag"
         case .dimension:
-            return "Draw dimensions (⌃⇧H): aligned, orthogonal, center, radial and leader, as KiCad's dimension tools draw them, of the board's dimension settings"
+            return "Draw dimensions (⌃⇧H): aligned, orthogonal, center, radial and leader, in the board's dimension settings"
         case .measure:
-            return "Measure (⌃⇧M): click two points for the distance between them, its x and y and its angle, as KiCad's measure tool shows them (⇧ holds it to 45°); it changes nothing"
+            return "Measure (⌃⇧M): click two points for the distance between them, its x and y and its angle (⇧ holds it to 45°); it changes nothing"
         case .zone:
-            return "Draw a zone (Z): click its corners, double-click the last: a copper zone of a net, filled round everything else as KiCad fills it, or a rule area keeping tracks, vias, pads or pours out (⌫ takes a corner back, Esc drops it)"
+            return "Draw a zone (Z): click its corners, double-click the last: a copper zone of a net, filled round everything else, or a rule area keeping tracks, vias, pads or pours out (⌫ takes a corner back, Esc drops it)"
         }
     }
 
-    static func textLayerTitle(_ layer: String) -> String {
-        switch layer {
-        case "F.SilkS": return "Top Silkscreen"
-        case "B.SilkS": return "Bottom Silkscreen"
-        case "F.Fab": return "Top Fabrication"
-        case "B.Fab": return "Bottom Fabrication"
-        case "Dwgs.User": return "Drawings"
-        case "Cmts.User": return "Comments"
-        default: return title(layer) + " Copper"
-        }
-    }
+    static func textLayerTitle(_ layer: String) -> String { PCBNames.layer(layer) }
 
     static func title(_ layer: String) -> String {
         switch layer {
@@ -1007,25 +1044,16 @@ struct PCBEditBar: View {
     }
 
     var body: some View {
+        switch part {
+        case .tools: tools
+        case .options: options
+        }
+    }
+
+    /// The options of the tool chosen, and of the tracks, vias and other items selected
+    private var options: some View {
         HStack(spacing: 8) {
-            Picker("Tool", selection: $editing.tool) {
-                ForEach(PCBEditing.Tool.allCases) { tool in
-                    Image(systemName: tool.symbol).help(Self.help(tool)).tag(tool)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
             if editing.tool.routes {
-                Picker("Layer", selection: $editing.layer) {
-                    ForEach(editing.layers, id: \.self) { layer in
-                        Label { Text(Self.title(layer)) } icon: { Image(systemName: "square.fill").foregroundStyle(PCBPainter.color(layer)) }
-                            .tag(layer)
-                    }
-                }
-                .labelsHidden()
-                .fixedSize()
-                .help("The copper layer to route on (Page Up, Page Down); changed while routing, a via takes the track there")
                 Menu {
                     Button("Net Class Values") {
                         editing.width = nil
@@ -1057,25 +1085,27 @@ struct PCBEditBar: View {
                 }
                 .fixedSize()
                 .help("The width of new tracks (W, ⇧W) and the size of their vias: their net class's, one of the project's pre-defined sizes (Board Setup), or a width chosen here")
-                Toggle("Override locks", isOn: $editing.overridesLocks)
-                    .fixedSize()
-                    .help("Locked items moved, turned, dragged and deleted as the others are (KiCad's Override locks); off, an action on a selection holding a locked item does nothing")
-                Picker("Obstacles", selection: $editing.shove) {
-                    Text("Walk Around").tag(false)
-                    Text("Shove").tag(true)
+                // (the router's settings, set once and seldom changed: a menu away, as KiCad keeps them in a dialog)
+                Menu {
+                    Picker("Other Nets' Tracks in the Way", selection: $editing.shove) {
+                        Text("Walk Around").tag(false)
+                        Text("Shove").tag(true)
+                    }
+                    .pickerStyle(.inline)
+                    Picker("Corners", selection: $editing.corners) {
+                        Text("45°").tag(Direction45.CornerMode.mitered45)
+                        Text("45° Rounded").tag(Direction45.CornerMode.rounded45)
+                        Text("90°").tag(Direction45.CornerMode.mitered90)
+                        Text("90° Rounded").tag(Direction45.CornerMode.rounded90)
+                    }
+                    .pickerStyle(.inline)
+                    Divider()
+                    Toggle("Override Locks", isOn: $editing.overridesLocks)
+                } label: {
+                    Label("Routing Options", systemImage: "slider.horizontal.3")
                 }
-                .labelsHidden()
                 .fixedSize()
-                .help("What a new track does with other nets' tracks and vias in its way: walks round them, or shoves them aside (KiCad's router modes)")
-                Picker("Corners", selection: $editing.corners) {
-                    Text("45°").tag(Direction45.CornerMode.mitered45)
-                    Text("45° Rounded").tag(Direction45.CornerMode.rounded45)
-                    Text("90°").tag(Direction45.CornerMode.mitered90)
-                    Text("90° Rounded").tag(Direction45.CornerMode.rounded90)
-                }
-                .labelsHidden()
-                .fixedSize()
-                .help("The corners new tracks take: at 45° or 90°, mitred, or rounded into arcs (KiCad's track corner mode)")
+                .help("The router's settings: what a new track does with other nets' tracks and vias in its way (walks round them, or shoves them aside), the corners it takes (45° or 90°, mitred or rounded into arcs), and whether locked items are moved, dragged and deleted as the others are")
             }
             if editing.tool == .select && !editing.selection.isEmpty {
                 Menu("Width") {
@@ -1093,7 +1123,7 @@ struct PCBEditBar: View {
                     }
                 }
                 .fixedSize()
-                .help("The width of the tracks selected (KiCad's Edit Track & Via Properties)")
+                .help("The width of the tracks selected")
                 Menu("Via Size") {
                     if !sizes.vias.isEmpty {
                         Section("Pre-defined Sizes") {
@@ -1167,22 +1197,13 @@ struct PCBEditBar: View {
             }
             PCBGraphicsBar(editing: editing, graphics: editing.graphics)
             if editing.tool == .zone {
-                Picker("Layer", selection: $editing.layer) {
-                    ForEach(editing.layers, id: \.self) { layer in
-                        Label { Text(Self.title(layer)) } icon: { Image(systemName: "square.fill").foregroundStyle(PCBPainter.color(layer)) }
-                            .tag(layer)
-                    }
-                }
-                .labelsHidden()
-                .fixedSize()
-                .help("The copper layer the zone is drawn on")
                 Picker("Zone", selection: $editing.zoneKind) {
                     Text("Copper Zone").tag(PCBEditing.ZoneKind.copper)
                     Text("Rule Area").tag(PCBEditing.ZoneKind.keepout)
                 }
                 .labelsHidden()
                 .fixedSize()
-                .help("A copper zone of a net (KiCad's Add Filled Zone), or a rule area keeping things out (its Add Rule Area)")
+                .help("A copper zone of a net, or a rule area that keeps things out")
                 if editing.zoneKind == .copper {
                     Picker("Net", selection: $editing.zoneNet) {
                         Text("Ground").tag(String?.none)
@@ -1200,6 +1221,53 @@ struct PCBEditBar: View {
                     Toggle("Footprints", isOn: $editing.zoneKeepout.footprints).help("Keep footprints out of the rule area")
                 }
             }
+        }
+    }
+
+    /// The tools, and what acts on the whole board: routing everything, pours and the like, undo and redo
+    /// The tools of every day, each a click away; the others in the menu beside them, which shows the one chosen
+    static let everydayTools: [PCBEditing.Tool] = [.select, .route, .via, .zone, .text]
+    static let furtherTools: [PCBEditing.Tool] = [.pair, .tune, .footprint, .draw, .dimension, .measure]
+
+    private var tools: some View {
+        HStack(spacing: 8) {
+            Picker("Tool", selection: Binding<PCBEditing.Tool?>(
+                get: { Self.everydayTools.contains(editing.tool) ? editing.tool : nil },
+                set: { if let tool = $0 { editing.tool = tool } })) {
+                ForEach(Self.everydayTools) { tool in
+                    Image(systemName: tool.symbol).help(Self.help(tool)).tag(Optional(tool))
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            Menu {
+                ForEach(Self.furtherTools) { tool in
+                    Toggle(isOn: Binding(get: { editing.tool == tool }, set: { if $0 { editing.tool = tool } })) {
+                        Label(tool.title, systemImage: tool.symbol)
+                    }
+                }
+            } label: {
+                if Self.furtherTools.contains(editing.tool) {
+                    Label(editing.tool.title, systemImage: editing.tool.symbol).labelStyle(.titleAndIcon)
+                } else {
+                    Image(systemName: "ellipsis.circle")
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help(Self.furtherTools.contains(editing.tool) ? Self.help(editing.tool)
+                  : "More tools: differential pairs (6), length tuning (7, 8, 9), footprints (A), graphics, dimensions and measuring; the one chosen is shown here")
+            // (the copper layer worked on: always here, whatever the tool and whatever the panel beside the board shows)
+            Picker("Layer", selection: $editing.layer) {
+                ForEach(editing.layers, id: \.self) { layer in
+                    Label { Text(Self.title(layer)) } icon: { Image(systemName: "square.fill").foregroundStyle(PCBPainter.color(layer)) }
+                        .tag(layer)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .help("The active copper layer: where tracks are routed and zones drawn (Page Up, Page Down); changed while routing, a via takes the track there")
             Menu {
                 Button("Route All Connections") { editing.routeAll() }
                 Button("Route All but Ground (for a Pour)") { editing.routeAll(groundToo: false) }
@@ -1213,24 +1281,26 @@ struct PCBEditBar: View {
             .disabled(editing.isRouting)
             .help("Route every connection still to route with the router, one at a time as you would, in one change (undo takes it back)")
             Menu {
-                if editing.layers.count > 2 {
-                    Button("Ground Pour on Every Layer") { editing.addPour(layers: editing.layers) }
+                // (what is done most first; the rest by what it is about)
+                Button("Fill Zones") { editing.fillZones() }
+                Menu("Ground Pour") {
+                    Button("On the Bottom") { editing.addPour(layers: [editing.layers.last ?? "B.Cu"]) }
+                    Button("On the Top") { editing.addPour(layers: [editing.layers.first ?? "F.Cu"]) }
+                    Button("On Both Sides") {
+                        editing.addPour(layers: [editing.layers.first ?? "F.Cu", editing.layers.last ?? "B.Cu"])
+                    }
+                    if editing.layers.count > 2 {
+                        Button("On Every Layer") { editing.addPour(layers: editing.layers) }
+                    }
+                    Divider()
+                    Button("Stitch Ground Pours") { editing.stitchPours() }
+                    Button("Remove Pours") { editing.removePours() }
                 }
-                Button("Ground Pour on the Bottom") { editing.addPour(layers: [editing.layers.last ?? "B.Cu"]) }
-                Button("Ground Pour on the Top") { editing.addPour(layers: [editing.layers.first ?? "F.Cu"]) }
-                Button("Ground Pour on Both Sides") {
-                    editing.addPour(layers: [editing.layers.first ?? "F.Cu", editing.layers.last ?? "B.Cu"])
-                }
-                Button("Stitch Ground Pours") { editing.stitchPours() }
                 Divider()
                 Button("Teardrops…") { editing.editTeardrops() }
                 Button("Remove Teardrops") { editing.removeTeardrops() }
-                Divider()
                 Button("Update All Tuning Patterns") { editing.updateAllPatterns() }
                     .disabled(editing.patterns.isEmpty)
-                Divider()
-                Button("Fill Zones") { editing.fillZones() }
-                Button("Remove Pours") { editing.removePours() }
                 Divider()
                 Button("Fit Outline to Parts") { editing.fitOutline() }
                 Menu("Mounting Holes") {
@@ -1244,7 +1314,7 @@ struct PCBEditBar: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             .disabled(editing.isRouting)
-            .help("Pour ground copper over the board, filled as KiCad fills it round everything else (B fills the zones again after a change)")
+            .help("What is done to the whole board: its zones filled again (B), ground pours, teardrops, tuning patterns, its outline fitted to its parts, mounting holes")
             Button { editing.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                 .sheet(isPresented: Binding(get: { editing.teardropSettings != nil }, set: { if !$0 { editing.teardropSettings = nil } })) {
                     PCBTeardropSheet(editing: editing, settings: editing.teardropSettings ?? TeardropSettings())
@@ -1324,7 +1394,7 @@ struct PCBNetClassRow: View {
             }
             Button("Width for Impedance…") { impedance = true }
                 .controlSize(.small)
-                .help("The track width (or a differential pair's width and gap) for a target impedance on a layer, worked out from the board's own stackup as KiCad's Board Setup works it out, and applied to this net class")
+                .help("The track width (or a differential pair's width and gap) for a target impedance on a layer, worked out from the board's own stackup, and applied to this net class")
         }
         .sheet(isPresented: $impedance) {
             PCBImpedanceSheet(board: board, netClass: netClass)
@@ -1373,7 +1443,7 @@ struct PCBBoardSetupSection: View {
                                                        set: { n in if n != copperLayers { editing.requestCopperLayers(n) } })) {
                 ForEach(BoardEditing.copperLayerCounts, id: \.self) { Text("\($0)").tag($0) }
             }
-            .help("The board's copper layers, as KiCad's Board Setup sets them: the stackup brought to them (the board as thick as it was, 0.1 mm prepregs), the tracks, vias and drawings on layers taken away deleted")
+            .help("The number of copper layers: the stackup follows (the board as thick as it was, 0.1 mm prepregs), and the tracks, vias and drawings on layers taken away are deleted")
             .disabled(editing.isRouting || board.busy != nil)
             .alert("Delete the items on the layers removed?", isPresented: Binding(
                 get: { editing.copperLayersToConfirm != nil },
@@ -1593,7 +1663,14 @@ struct NewBoardPanel: View {
 struct PCBSidePanel: View {
     @ObservedObject var editor: EditorState
     @ObservedObject var board: BoardController
+    /// The sections put away or not: the parts shown, what is seldom looked at put away until asked for
+    @AppStorage("pcbPanelParts") private var showsParts = true
+    @AppStorage("pcbPanelNetClasses") private var showsNetClasses = false
+    @AppStorage("pcbPanelChanges") private var showsChanges = false
 
+    /// From the top: what is wrong; the board's state, and what waits for the user's word; what to do with the board,
+    /// in the order of making one (design, fabrication, assembly); what the checks found; then its parts, and its
+    /// setup, seldom changed
     var body: some View {
         List {
             if let failure = board.failure {
@@ -1607,14 +1684,6 @@ struct PCBSidePanel: View {
             }
             PCBAssemblyHost(editor: editor, board: board, assembly: board.assembly)
             if board.availability == .board { status }
-            if board.availability == .board && !board.netClasses.isEmpty {
-                Section("Net classes") {
-                    ForEach(board.netClasses, id: \.name) { PCBNetClassRow(board: board, netClass: $0) }
-                }
-            }
-            if board.availability == .board, let picture = board.picture {
-                PCBBoardSetupSection(board: board, editing: board.editing, copperLayers: picture.copperLayers.count)
-            }
             if !board.removed.isEmpty {
                 Section("Deleted on the board") {
                     ForEach(board.removed, id: \.self) { change in
@@ -1638,15 +1707,24 @@ struct PCBSidePanel: View {
                     }
                 }
             }
+            if board.availability == .board { actions }
+            PCBDRCSection(board: board, editing: board.editing)
+            if let picture = board.picture, !picture.footprints.isEmpty { parts(picture) }
+            if board.availability == .board && !board.netClasses.isEmpty {
+                Section("Net classes", isExpanded: $showsNetClasses) {
+                    ForEach(board.netClasses, id: \.name) { PCBNetClassRow(board: board, netClass: $0) }
+                }
+            }
+            if board.availability == .board, let picture = board.picture {
+                PCBBoardSetupSection(board: board, editing: board.editing, copperLayers: picture.copperLayers.count)
+            }
             if !board.notes.isEmpty {
                 Section("Notes") {
                     ForEach(board.notes, id: \.self) { Text($0).font(.callout) }
                 }
             }
-            PCBDRCSection(board: board, editing: board.editing)
-            if let picture = board.picture, !picture.footprints.isEmpty { parts(picture) }
             if !board.log.isEmpty {
-                Section("Changes") {
+                Section("Changes", isExpanded: $showsChanges) {
                     ForEach(board.log.prefix(30)) { entry in
                         VStack(alignment: .leading, spacing: 1) {
                             Text(entry.text).font(.callout)
@@ -1695,11 +1773,38 @@ struct PCBSidePanel: View {
                 }
             }
         }
-        Section {
+    }
+
+    /// A list of board houses to choose from, drawn as the buttons beside it are
+    private func makerMenu<Content: View>(_ title: String, systemImage: String, help: String, @ViewBuilder content: () -> Content) -> some View {
+        Menu(content: content) {
+            Label(title, systemImage: systemImage)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.visible)
+        .disabled(board.busy != nil)
+        .help(help)
+    }
+
+    /// What to do with the board, in the order of making one
+    @ViewBuilder private var actions: some View {
+        Section("Design") {
             Button("Edit in KiCad", systemImage: "square.and.pencil") { board.openInKiCad() }
+                .help("Lay out and route the board in KiCad's PCB editor: what you change there comes back here, and what you change in the schematic goes there (⌥⌘K)")
             Button("Check Design Rules", systemImage: "checklist") { board.checkDesignRules() }
                 .disabled(board.busy != nil)
-            Menu {
+                .help("KiCad's full design rules check of the board; what it finds is listed below and marked on the board")
+            makerMenu("Board House Limits", systemImage: "ruler",
+                      help: "A board house's manufacturing limits against the board's rules, and applied to them") {
+                ForEach(KiCadFabrication.Maker.allCases.filter { !$0.services.isEmpty }) { maker in
+                    Button(maker.title + "…") { board.limitsSheet = maker }
+                }
+            }
+        }
+        .buttonStyle(.borderless)
+        Section("Fabrication") {
+            makerMenu("Fabrication Files", systemImage: "shippingbox",
+                      help: "The files a board house makes the board from: Gerbers, drill files, and for assembly its positions and bill of materials") {
                 ForEach(KiCadFabrication.Maker.allCases.filter { $0 != .generic }) { maker in
                     Button(maker.title + "…") { board.fabricate(maker) }
                 }
@@ -1714,32 +1819,24 @@ struct PCBSidePanel: View {
                     Divider()
                     Button(KiCadFabrication.Maker.generic.title + "…") { board.fabricateWithoutKiCad(.generic) }
                 }
-            } label: {
-                Label("Fabrication Files", systemImage: "shippingbox")
             }
-            // (a borderless pull-down, its title in the text colour as the buttons above: the default style drew it
-            // white on the light side panel)
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.visible)
-            .fixedSize()
-            .disabled(board.busy != nil)
             Button("Panelize…", systemImage: "square.grid.2x2") { board.panelSheet = true }
                 .disabled(board.busy != nil)
                 .help("A panel of copies of the board on tabs or V-cuts, with rails, fiducials and tooling holes, for a board house or an assembly line")
-                .sheet(isPresented: $board.panelSheet) { PCBPanelSheet(board: board) }
-            Button("Hand Assembly", systemImage: "hand.point.up.left") { board.assembly.active.toggle() }
-                .help("Building the board by hand: the parts in the order of soldering them, one value at a time lit on the board, each place ticked off as it is placed")
+        }
+        .buttonStyle(.borderless)
+        Section("Assembly") {
             Button("Parts, Stock and Prices…", systemImage: "cart") { board.sourcingSheet = true }
                 .disabled(board.busy != nil)
                 .help("The board's parts looked up at a supplier of your choice (Octopart through Nexar, or Mouser), with your own key: stock, prices and what the order comes to")
-                .sheet(isPresented: $board.sourcingSheet) { PCBSourcingSheet(board: board) }
-            PCBFabricationLimitsMenu(board: board)
+            Button("Hand Assembly", systemImage: "hand.point.up.left") { board.assembly.active.toggle() }
+                .help("Building the board by hand: the parts in the order of soldering them, one value at a time lit on the board, each place ticked off as it is placed")
         }
         .buttonStyle(.borderless)
     }
 
     private func parts(_ picture: KiCadBoardPicture) -> some View {
-        Section("Parts") {
+        Section("Parts", isExpanded: $showsParts) {
             ForEach(picture.footprints.sorted { $0.reference.localizedStandardCompare($1.reference) == .orderedAscending }, id: \.uuid) { footprint in
                 let parts = board.partsOfFootprint[footprint.uuid] ?? []
                 Button {

@@ -84,7 +84,7 @@ struct PCBRulesEditorSheet: View {
                 .border(Color(nsColor: .separatorColor))
             HStack {
                 Button("Check Rule Syntax") { check() }
-                    .help("The rules checked as KiCad's Custom Rules page checks them: the parser's errors where they are, then rules sharing a condition, net classes and layers the board has not")
+                    .help("Check the rules: syntax errors where they are, then rules sharing a condition, and net classes and layers the board does not have")
                 Spacer()
                 if checked != nil && checked != text {
                     Text("Changed since checked").font(.caption).foregroundStyle(.secondary)
@@ -111,7 +111,7 @@ struct PCBRulesEditorSheet: View {
                 Button("Save") { save() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(saving)
-                    .help("Saved beside the project as its .kicad_dru (as KiCad's Board Setup saves it, errors or not), and the board's routing, checks and fills go by it from then on")
+                    .help("Saved beside the project as its .kicad_dru, errors or not; the board's routing, checks and fills go by it from then on")
             }
         }
         .padding(20)

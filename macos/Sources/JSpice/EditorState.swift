@@ -44,6 +44,9 @@ final class EditorState: ObservableObject {
     @Published var showInspector = true
     /// The front panel of knobs and switches below the schematic
     @Published var showPanel = true
+    /// View ▸ Zoom on the PCB view: counted up for each command, with its factor (nil: fit the board)
+    @Published var pcbZoomSerial = 0
+    var pcbZoomFactor: CGFloat?
     /// What the window shows: the schematic, or the circuit as built on a breadboard or stripboard
     @Published var board: BoardKind = .schematic
     /// The quick-add palette (⌘K or /): type a part's name to place it
@@ -1139,6 +1142,19 @@ final class EditorState: ObservableObject {
     }
 
     // MARK: - Zoom
+
+    /// View ▸ Zoom In, Zoom Out (a factor) and Zoom to Fit (nil), for the view shown: the schematic's own zoom, or the
+    /// PCB view's, which follows `pcbZoomSerial`
+    func zoomCommand(by factor: CGFloat?) {
+        if board == .pcb && !circuit.elements.isEmpty {
+            pcbZoomFactor = factor
+            pcbZoomSerial += 1
+        } else if let factor {
+            changeZoom(by: factor)
+        } else {
+            requestFit()
+        }
+    }
 
     func changeZoom(by factor: CGFloat, around point: CGPoint? = nil) {
         viewAdjusted = true

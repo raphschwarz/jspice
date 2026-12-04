@@ -812,7 +812,8 @@ struct CircuitInspector: View {
                 LabeledContent("Parts", value: "\(partCount)")
                 LabeledContent("Nodes", value: "\(simulation.simulator.nodeCount)")
             }
-            PCBDesignSection(editor: editor, board: editor.pcb)
+            // (a board's settings once there is something to put on one)
+            if partCount > 0 { PCBDesignSection(editor: editor, board: editor.pcb) }
             Section {
                 Text("Select a part to edit it. To add one, pick it in the library and click or drag on the canvas.")
                     .foregroundStyle(.secondary)

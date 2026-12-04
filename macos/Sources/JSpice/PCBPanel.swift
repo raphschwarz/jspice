@@ -8,6 +8,8 @@ import KiCadRouter
 struct PCBPanelSheet: View {
     @ObservedObject var board: BoardController
     @State private var d = PanelDescription()
+    /// The options seldom changed, shown or not
+    @AppStorage("pcbPanelMoreOptions") private var showsMore = false
     @State private var second: URL?
     @State private var source: KiCadBoard?
     @State private var secondSource: KiCadBoard?
@@ -24,7 +26,7 @@ struct PCBPanelSheet: View {
                     countRow("Rows", $d.rows)
                     countRow("Columns", $d.columns)
                     GridRow {
-                        Text("Separation")
+                        Text("Separation").gridColumnAlignment(.trailing)
                         Picker("", selection: $d.separation) {
                             Text("Tabs and mouse bites").tag(PanelDescription.Separation.mouseBites)
                             Text("V-cuts").tag(PanelDescription.Separation.vCuts)
@@ -33,20 +35,8 @@ struct PCBPanelSheet: View {
                         .frame(width: 180)
                     }
                     numberRow("Spacing", $d.spacing, "mm")
-                    if d.separation == .mouseBites {
-                        numberRow("Tab width", $d.tabWidth, "mm")
-                        countRow("Tabs on each edge", $d.tabCount)
-                        numberRow("Mouse bite holes", $d.biteDiameter, "mm")
-                        numberRow("Their pitch", $d.bitePitch, "mm")
-                        numberRow("Set back into the board", $d.biteSetback, "mm")
-                    } else {
-                        GridRow {
-                            Text("V-cut layer")
-                            TextField("", text: $d.vCutLayer).frame(width: 100)
-                        }
-                    }
                     GridRow {
-                        Text("Rails")
+                        Text("Rails").gridColumnAlignment(.trailing)
                         Picker("", selection: $d.rails) {
                             Text("Top and bottom").tag(PanelDescription.Rails.topBottom)
                             Text("Left and right").tag(PanelDescription.Rails.leftRight)
@@ -57,40 +47,66 @@ struct PCBPanelSheet: View {
                         .frame(width: 180)
                     }
                     numberRow("Rail width", $d.railWidth, "mm")
-                    numberRow("Corner radius", $d.cornerRadius, "mm")
+                    // (what a panel is most often asked: above; the rest, with values that suit most board houses, here)
                     GridRow {
-                        Text("")
-                        Toggle("Fiducials on the rails", isOn: $d.fiducials)
-                    }
-                    numberRow("Tooling holes", $d.toolingHoleDiameter, "mm")
-                    GridRow {
-                        Text("Turned half round")
-                        Picker("", selection: $d.rotated) {
-                            Text("None").tag(PanelDescription.Pattern.none)
-                            Text("Every second row").tag(PanelDescription.Pattern.rows)
-                            Text("Every second column").tag(PanelDescription.Pattern.columns)
-                            Text("Checkerboard").tag(PanelDescription.Pattern.checkerboard)
+                        Button {
+                            showsMore.toggle()
+                        } label: {
+                            Label("More Options", systemImage: showsMore ? "chevron.down" : "chevron.right")
                         }
-                        .labelsHidden()
-                        .frame(width: 180)
+                        .buttonStyle(.borderless)
+                        .gridCellColumns(2)
+                        .gridCellAnchor(.leading)
+                        .help("Tabs and mouse bites, the V-cut layer, corners, fiducials, tooling holes, copies turned round, reference suffixes and a second board")
                     }
-                    GridRow {
-                        Text("Reference suffix")
-                        TextField("", text: $d.referenceSuffix, prompt: Text("-{n}")).frame(width: 100)
-                            .help("After each part's reference in a copy: {n} the copy's number, {r} its row, {c} its column; empty to keep them")
-                    }
-                    GridRow {
-                        Text("Second board")
-                        HStack {
-                            Button(second?.lastPathComponent ?? "Choose…") { chooseSecond() }
-                            if second != nil {
-                                Picker("", selection: $d.mixed) {
-                                    Text("Every second row").tag(PanelDescription.Pattern.rows)
-                                    Text("Every second column").tag(PanelDescription.Pattern.columns)
-                                    Text("Checkerboard").tag(PanelDescription.Pattern.checkerboard)
+                    if showsMore {
+                        if d.separation == .mouseBites {
+                            numberRow("Tab width", $d.tabWidth, "mm")
+                            countRow("Tabs on each edge", $d.tabCount)
+                            numberRow("Mouse bite holes", $d.biteDiameter, "mm")
+                            numberRow("Their pitch", $d.bitePitch, "mm")
+                            numberRow("Set back into the board", $d.biteSetback, "mm")
+                        } else {
+                            GridRow {
+                                Text("V-cut layer").gridColumnAlignment(.trailing)
+                                TextField("", text: $d.vCutLayer).frame(width: 100)
+                            }
+                        }
+                        numberRow("Corner radius", $d.cornerRadius, "mm")
+                        GridRow {
+                            Text("").gridColumnAlignment(.trailing)
+                            Toggle("Fiducials on the rails", isOn: $d.fiducials)
+                        }
+                        numberRow("Tooling holes", $d.toolingHoleDiameter, "mm")
+                        GridRow {
+                            Text("Turned half round").gridColumnAlignment(.trailing)
+                            Picker("", selection: $d.rotated) {
+                                Text("None").tag(PanelDescription.Pattern.none)
+                                Text("Every second row").tag(PanelDescription.Pattern.rows)
+                                Text("Every second column").tag(PanelDescription.Pattern.columns)
+                                Text("Checkerboard").tag(PanelDescription.Pattern.checkerboard)
+                            }
+                            .labelsHidden()
+                            .frame(width: 180)
+                        }
+                        GridRow {
+                            Text("Reference suffix").gridColumnAlignment(.trailing)
+                            TextField("", text: $d.referenceSuffix, prompt: Text("-{n}")).frame(width: 100)
+                                .help("After each part's reference in a copy: {n} the copy's number, {r} its row, {c} its column; empty to keep them")
+                        }
+                        GridRow {
+                            Text("Second board").gridColumnAlignment(.trailing)
+                            HStack {
+                                Button(second?.lastPathComponent ?? "Choose…") { chooseSecond() }
+                                if second != nil {
+                                    Picker("", selection: $d.mixed) {
+                                        Text("Every second row").tag(PanelDescription.Pattern.rows)
+                                        Text("Every second column").tag(PanelDescription.Pattern.columns)
+                                        Text("Checkerboard").tag(PanelDescription.Pattern.checkerboard)
+                                    }
+                                    .labelsHidden()
+                                    .frame(width: 150)
                                 }
-                                .labelsHidden()
-                                .frame(width: 150)
                             }
                         }
                     }
@@ -197,7 +213,7 @@ struct PCBPanelSheet: View {
 
     private func numberRow(_ title: String, _ value: Binding<Double>, _ unit: String) -> some View {
         GridRow {
-            Text(title)
+            Text(title).gridColumnAlignment(.trailing)
             HStack(spacing: 4) {
                 TextField("", value: value, format: .number.precision(.fractionLength(0...4))).frame(width: 80)
                 Text(unit).foregroundStyle(.secondary)
@@ -207,7 +223,7 @@ struct PCBPanelSheet: View {
 
     private func countRow(_ title: String, _ value: Binding<Int>) -> some View {
         GridRow {
-            Text(title)
+            Text(title).gridColumnAlignment(.trailing)
             TextField("", value: value, format: .number).frame(width: 80)
         }
     }

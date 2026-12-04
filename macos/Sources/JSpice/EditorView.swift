@@ -9,6 +9,10 @@ struct EditorView: View {
     @Environment(\.undoManager) private var undoManager
     /// Where the circuit is saved, once it is
     var fileURL: URL?
+    /// The library: shown beside the schematic, where its parts and tools are used; put away while a board is shown,
+    /// which is for building, and back as it was with the schematic
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var columnsWithSchematic = NavigationSplitViewVisibility.all
 
     init(document: CircuitDocument, fileURL: URL? = nil) {
         self.document = document
@@ -21,13 +25,16 @@ struct EditorView: View {
         _editor = StateObject(wrappedValue: editor)
     }
 
+    /// The view shown: the one chosen, or the schematic while there is nothing to build
+    private var shown: BoardKind { document.circuit.elements.isEmpty ? .schematic : editor.board }
+
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             LibrarySidebar(editor: editor)
                 .navigationSplitViewColumnWidth(min: 210, ideal: 236, max: 320)
         } detail: {
             VStack(spacing: 0) {
-                switch document.circuit.elements.isEmpty ? .schematic : editor.board {
+                switch shown {
                 case .schematic: schematic
                 case .breadboard: BreadboardView(editor: editor, circuit: document.circuit)
                 case .stripboard: StripboardView(editor: editor, circuit: document.circuit)
@@ -89,6 +96,15 @@ struct EditorView: View {
         }
         // the PCB view shown: what the board would have worked out, board or not yet
         .onChange(of: editor.board) { _, view in if view == .pcb { editor.pcb.circuitChanged() } }
+        // (the library gives a board its room, and comes back with the schematic as it was left)
+        .onChange(of: shown) { was, view in
+            if was == .schematic && view != .schematic {
+                columnsWithSchematic = columns
+                columns = .detailOnly
+            } else if was != .schematic && view == .schematic {
+                columns = columnsWithSchematic
+            }
+        }
         // what is selected in the schematic is selected on the board in KiCad
         .onChange(of: editor.selection) { _, selection in editor.pcb.selectionChanged(selection) }
     }
@@ -175,35 +191,43 @@ struct EditorToolbar: ToolbarContent {
             .help(simulation.hasSpeaker ? "Listen to the speaker: runs the circuit in real time at audio rate"
                                         : "Add a speaker to the circuit to listen to it")
             Picker("View", selection: $editor.board) {
-                Label("Schematic", systemImage: "point.3.connected.trianglepath.dotted").tag(BoardKind.schematic)
-                Label("Breadboard", systemImage: "circle.grid.3x3").tag(BoardKind.breadboard)
-                Label("Stripboard", systemImage: "line.3.horizontal").tag(BoardKind.stripboard)
-                Label("Perfboard", systemImage: "circle.grid.2x2").tag(BoardKind.perfboard)
-                Label("PCB", systemImage: "cpu").tag(BoardKind.pcb)
+                Label("Schematic", systemImage: "point.3.connected.trianglepath.dotted").help("The schematic (⌘1)")
+                    .tag(BoardKind.schematic)
+                Label("Breadboard", systemImage: "circle.grid.3x3").help("The circuit built on a solderless breadboard (⌘2)")
+                    .tag(BoardKind.breadboard)
+                Label("Stripboard", systemImage: "line.3.horizontal").help("The circuit built on stripboard, with its bill of materials (⌘3)")
+                    .tag(BoardKind.stripboard)
+                Label("Perfboard", systemImage: "circle.grid.2x2").help("The circuit built on perfboard, with its bill of materials (⌘4)")
+                    .tag(BoardKind.perfboard)
+                Label("PCB", systemImage: "cpu").help("The circuit's printed circuit board (⌘5)")
+                    .tag(BoardKind.pcb)
             }
             .pickerStyle(.segmented)
-            .help("Show the schematic, the circuit built on a solderless breadboard (full or half size), stripboard or perfboard with its bill of materials, or its printed circuit board, laid out in KiCad")
+            .help("Show the schematic, the circuit built on a solderless breadboard, stripboard or perfboard, or its printed circuit board (⌘1 to ⌘5)")
+            // (what the schematic shows: of no use to a board, which has zoom and options of its own in its bar; the
+            // schematic's zoom is on its canvas, and in the View menu)
+            let onSchematic = editor.board == .schematic || editor.circuit.elements.isEmpty
             Toggle(isOn: $editor.showPanel) {
                 Label("Panel", systemImage: "slider.horizontal.3")
             }
+            .disabled(!onSchematic)
             .help("Show the front panel: knobs and switches for the circuit's potentiometers and switches")
             Toggle(isOn: $editor.showCurrent) {
                 Label("Current", systemImage: "bolt.fill")
             }
+            .disabled(!onSchematic)
             .help("Show current flow as moving dots")
             Toggle(isOn: $editor.showValues) {
                 Label("Values", systemImage: "textformat.123")
             }
+            .disabled(!onSchematic)
             .help("Show part names and values")
-            Button { editor.changeZoom(by: 0.8) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
-            Button { editor.changeZoom(by: 1.25) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
-            Button { editor.requestFit() } label: { Label("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
             Button {
                 editor.showInspector.toggle()
             } label: {
                 Label("Inspector", systemImage: "sidebar.trailing")
             }
-            .help("Show or hide the inspector")
+            .help("Show or hide the inspector (⌥⌘I)")
         }
     }
 }

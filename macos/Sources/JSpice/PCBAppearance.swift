@@ -523,155 +523,163 @@ struct PCBAppearancePanel: View {
     @ObservedObject var appearance: PCBAppearance
     /// The side the board is seen from, which the back presets turn to
     @Binding var sideName: String
-    @AppStorage("pcbAppearanceTab") private var tab = 0
+    /// Its tab, chosen in the panel beside the board: layers (0), objects (1) or nets (2)
+    let tab: Int
 
+    /// A list as the Board tab's is, of rows that read alike: a colour, a name, and at the row's end its eye; under
+    /// it what holds for the whole tab
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $tab) {
-                Text("Layers").tag(0)
-                Text("Objects").tag(1)
-                Text("Nets").tag(2)
+            List {
+                if tab == 0 { layerRows } else if tab == 1 { objectRows } else { netRows }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(8)
+            .listStyle(.sidebar)
             Divider()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    if tab == 0 { layerRows } else if tab == 1 { objectRows } else { netRows }
-                }
-                .padding(.vertical, 4)
+            VStack(alignment: .leading, spacing: 10) {
+                if tab == 2 { netOptions }
+                options
             }
-            if tab == 2 {
-                Divider()
-                netOptions.padding(8)
-            }
-            Divider()
-            options.padding(8)
-        }
-        .background(Color(nsColor: .controlBackgroundColor))
-    }
-
-    private var layerRows: some View {
-        ForEach(appearance.layers, id: \.id) { layer in
-            let active = appearance.board.activeLayer == layer.id
-            let visible = appearance.board.visibleLayers.contains(layer.id)
-            HStack(spacing: 6) {
-                Image(systemName: "arrowtriangle.right.fill")
-                    .font(.system(size: 7))
-                    .foregroundStyle(active ? Color.primary : Color.clear)
-                    .frame(width: 8)
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Self.swiftUI(KiCadColorTheme.layer(layer.id)))
-                    .frame(width: 14, height: 12)
-                    .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.secondary.opacity(0.5), lineWidth: 0.5))
-                Button { appearance.toggleLayer(layer.id) } label: {
-                    Image(systemName: visible ? "eye" : "eye.slash").frame(width: 18)
-                }
-                .buttonStyle(.borderless)
-                .help(visible ? "Hide \(layer.name)" : "Show \(layer.name)")
-                Text(layer.name)
-                    .font(.callout.weight(active ? .semibold : .regular))
-                    .foregroundStyle(visible ? .primary : .secondary)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(active ? Color.accentColor.opacity(0.15) : Color.clear)
-            .contentShape(Rectangle())
-            .onTapGesture { appearance.setActiveLayer(layer.id) }
-            .help(layer.tooltip + " (click to make it the active layer)")
+            .padding(10)
         }
     }
 
-    private var objectRows: some View {
-        ForEach(Array(KiCadBoardAppearance.objectRows.enumerated()), id: \.offset) { _, row in
+    /// A row's eye: shown or hidden
+    private func eye(_ visible: Bool, help: String, toggle: @escaping () -> Void) -> some View {
+        Button(action: toggle) {
+            Image(systemName: visible ? "eye" : "eye.slash").frame(width: 20)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(visible ? .secondary : .tertiary)
+        .help(help)
+    }
+
+    private func layerRow(_ layer: (id: Int, name: String, tooltip: String)) -> some View {
+        let active = appearance.board.activeLayer == layer.id
+        let visible = appearance.board.visibleLayers.contains(layer.id)
+        let title = PCBNames.layer(id: layer.id, name: layer.name)
+        return HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(Self.swiftUI(KiCadColorTheme.layer(layer.id)))
+                .frame(width: 14, height: 14)
+                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.separator, lineWidth: 0.5))
+            Text(title)
+                .fontWeight(active ? .semibold : .regular)
+                .foregroundStyle(visible ? .primary : .secondary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            eye(visible, help: visible ? "Hide \(title)" : "Show \(title)") { appearance.toggleLayer(layer.id) }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { appearance.setActiveLayer(layer.id) }
+        .listRowBackground(active ? Color.accentColor.opacity(0.2) : nil)
+        .help(active ? "\(title): the layer worked on" : "\(title): click to work on it")
+    }
+
+    /// The Layers tab: the copper layers, then the others; a click on a layer makes it the one worked on
+    @ViewBuilder private var layerRows: some View {
+        Section("Copper") {
+            ForEach(appearance.layers.filter { KiCadLayers.isCopper($0.id) }, id: \.id) { layerRow($0) }
+        }
+        Section("Other Layers") {
+            ForEach(appearance.layers.filter { !KiCadLayers.isCopper($0.id) }, id: \.id) { layerRow($0) }
+        }
+    }
+
+    /// The Objects tab's rows in their groups (KiCad's list of them, parted where it has a line)
+    private static let objectGroups: [(title: String, rows: [(item: KiCadBoardAppearance.Item, title: String, eye: Bool, opacity: Bool)])] = {
+        let titles = ["Board", "Footprints", "Guides and Checks"]
+        var groups: [[(item: KiCadBoardAppearance.Item, title: String, eye: Bool, opacity: Bool)]] = [[]]
+        for row in KiCadBoardAppearance.objectRows {
             if let item = row.item {
-                HStack(spacing: 6) {
-                    if let c = KiCadColorTheme.item(item) {
-                        RoundedRectangle(cornerRadius: 2).fill(Self.swiftUI(c)).frame(width: 12, height: 10)
-                    } else {
-                        Color.clear.frame(width: 12, height: 10)
-                    }
-                    if row.eye {
-                        let on = appearance.board.isVisible(item)
-                        Button { appearance.setVisible(item, !on) } label: {
-                            Image(systemName: on ? "eye" : "eye.slash").frame(width: 18)
-                        }
-                        .buttonStyle(.borderless)
-                    } else {
-                        Color.clear.frame(width: 18, height: 10)
-                    }
-                    Text(row.title).font(.callout).frame(width: row.opacity ? 92 : nil, alignment: .leading)
-                    if row.opacity {
-                        Slider(value: Binding(get: { appearance.opacity(item) * 100 },
-                                              set: { appearance.setOpacity(item, percent: Int($0.rounded())) }), in: 0...100)
-                            .controlSize(.mini)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .help(row.tooltip)
+                groups[groups.count - 1].append((item: item, title: row.title, eye: row.eye, opacity: row.opacity))
             } else {
-                Divider().padding(.vertical, 3)
+                groups.append([])
+            }
+        }
+        return groups.enumerated().filter { !$0.element.isEmpty }
+            .map { (title: titles.indices.contains($0.offset) ? titles[$0.offset] : "More", rows: $0.element) }
+    }()
+
+    /// The Objects tab: each object's eye, and how opaque it is where that can be set
+    private var objectRows: some View {
+        ForEach(Self.objectGroups, id: \.title) { group in
+            Section(group.title) {
+                ForEach(group.rows, id: \.title) { row in
+                    let name = PCBNames.objects[row.title] ?? (title: row.title, help: "Show \(row.title.lowercased())")
+                    let on = appearance.board.isVisible(row.item)
+                    HStack(spacing: 8) {
+                        if let c = KiCadColorTheme.item(row.item) {
+                            RoundedRectangle(cornerRadius: 3).fill(Self.swiftUI(c)).frame(width: 14, height: 14)
+                                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.separator, lineWidth: 0.5))
+                        } else {
+                            Color.clear.frame(width: 14, height: 14)
+                        }
+                        Text(name.title).foregroundStyle(!row.eye || on ? .primary : .secondary).lineLimit(1)
+                        Spacer(minLength: 4)
+                        if row.opacity {
+                            Slider(value: Binding(get: { appearance.opacity(row.item) * 100 },
+                                                  set: { appearance.setOpacity(row.item, percent: Int($0.rounded())) }), in: 0...100)
+                                .controlSize(.mini)
+                                .frame(width: 70)
+                                .help("How opaque")
+                        }
+                        if row.eye {
+                            eye(on, help: on ? "Hide" : "Show") { appearance.setVisible(row.item, !on) }
+                        } else {
+                            Color.clear.frame(width: 20, height: 14)
+                        }
+                    }
+                    .help(name.help)
+                }
             }
         }
     }
 
-    /// The Nets tab (rebuildNets): the board's nets, each with its colour swatch, its ratsnest's eye and its name, then
+    /// The Nets tab: the board's nets, each with its colour, its name and the eye of its unrouted connections; then
     /// its net classes the same (the default class with no colour of its own)
     @ViewBuilder private var netRows: some View {
         if let nets = appearance.nets {
-            Text("Nets").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 8)
-            ForEach(nets.rows) { row in
-                HStack(spacing: 6) {
-                    swatch(row.color, opacity: false) { appearance.setNetColor(row.code, $0) }
-                    Button { appearance.toggleNet(row.code) } label: {
-                        Image(systemName: row.visible ? "eye" : "eye.slash").frame(width: 18)
+            Section("Nets") {
+                ForEach(nets.rows) { row in
+                    HStack(spacing: 8) {
+                        swatch(row.color, opacity: false) { appearance.setNetColor(row.code, $0) }
+                        Text(row.name).lineLimit(1)
+                        Spacer(minLength: 0)
+                        eye(row.visible, help: row.visible ? "Hide \(row.name)'s unrouted connections" : "Show \(row.name)'s unrouted connections") {
+                            appearance.toggleNet(row.code)
+                        }
                     }
-                    .buttonStyle(.borderless)
-                    .help(row.visible ? "Click to hide ratsnest for \(row.name)" : "Click to show ratsnest for \(row.name)")
-                    Text(row.name).font(.callout).lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 1)
-                .contextMenu {
-                    Button("Clear Net Color") { appearance.setNetColor(row.code, .unspecified) }
-                    Divider()
-                    Button("Highlight \(row.name)") { appearance.highlight(row.name) }
-                    Divider()
-                    Button("Show All Nets") { appearance.showAllNets() }
-                    Button("Hide All Other Nets") { appearance.hideOtherNets(row.code) }
+                    .contextMenu {
+                        Button("Highlight \(row.name)") { appearance.highlight(row.name) }
+                        Button("Clear Net Color") { appearance.setNetColor(row.code, .unspecified) }
+                        Divider()
+                        Button("Show All Nets") { appearance.showAllNets() }
+                        Button("Hide All Other Nets") { appearance.hideOtherNets(row.code) }
+                    }
                 }
             }
-            Divider().padding(.vertical, 3)
-            Text("Net Classes").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 8)
-            ForEach(nets.classRows) { row in
-                HStack(spacing: 6) {
-                    if row.isDefault {
-                        Color.clear.frame(width: 14, height: 12)
-                    } else {
-                        swatch(row.color, opacity: true) { appearance.setNetclassColor(row.name, $0) }
+            Section("Net Classes") {
+                ForEach(nets.classRows) { row in
+                    HStack(spacing: 8) {
+                        if row.isDefault {
+                            Color.clear.frame(width: 22, height: 14)
+                        } else {
+                            swatch(row.color, opacity: true) { appearance.setNetclassColor(row.name, $0) }
+                        }
+                        Text(row.name).lineLimit(1)
+                        Spacer(minLength: 0)
+                        eye(row.visible, help: "Show or hide the unrouted connections of the nets in \(row.name)") {
+                            appearance.showNetclass(row.name, !row.visible)
+                        }
                     }
-                    Button { appearance.showNetclass(row.name, !row.visible) } label: {
-                        Image(systemName: row.visible ? "eye" : "eye.slash").frame(width: 18)
+                    .contextMenu {
+                        if !row.isDefault {
+                            Button("Clear Net Class Color") { appearance.setNetclassColor(row.name, .unspecified) }
+                            Divider()
+                        }
+                        Button("Show All Net Classes") { appearance.showAllNetclasses() }
+                        Button("Hide All Other Net Classes") { appearance.hideOtherNetclasses(row.name) }
                     }
-                    .buttonStyle(.borderless)
-                    .help("Show or hide ratsnest for nets in \(row.name)")
-                    Text(row.name).font(.callout).lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 1)
-                .contextMenu {
-                    if !row.isDefault {
-                        Button("Clear Netclass Color") { appearance.setNetclassColor(row.name, .unspecified) }
-                        Divider()
-                    }
-                    Button("Show All Netclasses") { appearance.showAllNetclasses() }
-                    Button("Hide All Other Netclasses") { appearance.hideOtherNetclasses(row.name) }
                 }
             }
         } else {
@@ -679,8 +687,7 @@ struct PCBAppearancePanel: View {
         }
     }
 
-    /// A colour swatch: none shown as an empty square; the system's colour panel to choose one (KiCad's colour picker),
-    /// with opacity or not
+    /// A colour well: none shown empty; the system's colour panel to choose one, with opacity or not
     private func swatch(_ color: KiCadColor, opacity: Bool, set: @escaping (KiCadColor) -> Void) -> some View {
         ColorPicker("", selection: Binding(get: {
             color.isUnspecified ? Color.clear : Color(red: color.r, green: color.g, blue: color.b, opacity: color.a)
@@ -691,52 +698,55 @@ struct PCBAppearancePanel: View {
         }), supportsOpacity: opacity)
         .labelsHidden()
         .frame(width: 22, height: 14)
-        .help("Click for colour change, right click for menu")
+        .help("Choose a color")
     }
 
-    /// The Nets tab's display options: where the colours are shown (onNetColorMode)
+    /// The Nets tab's display option: where the nets' colours are shown
     private var netOptions: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Net colors").font(.caption).foregroundStyle(.secondary)
-            Picker("Net colors", selection: Binding(get: { appearance.netColorMode }, set: { appearance.setNetColorMode($0) })) {
-                Text("All").tag(NetDisplay.ColorMode.all)
-                Text("Ratsnest").tag(NetDisplay.ColorMode.ratsnest)
-                Text("None").tag(NetDisplay.ColorMode.off)
+        LabeledContent("Net Colors") {
+            Picker("Net Colors", selection: Binding(get: { appearance.netColorMode }, set: { appearance.setNetColorMode($0) })) {
+                Text("Everywhere").tag(NetDisplay.ColorMode.all)
+                Text("Unrouted").tag(NetDisplay.ColorMode.ratsnest)
+                Text("Off").tag(NetDisplay.ColorMode.off)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .help("Net and netclass colors shown on all copper items, on the ratsnest only, or not at all (KiCad's net color mode)")
         }
+        .help("Where the nets' and net classes' colors are shown: on all their copper, on their unrouted connections only, or nowhere")
     }
 
+    /// What holds whatever the tab: how the layers not worked on are shown, the sets of layers to show at once, and
+    /// the highlighter
     private var options: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Inactive layers (H)").font(.caption).foregroundStyle(.secondary)
-            Picker("Inactive layers", selection: Binding(get: { appearance.board.highContrast },
-                                                         set: { appearance.setHighContrast($0) })) {
-                Text("Normal").tag(KiCadBoardAppearance.HighContrast.normal)
-                Text("Dim").tag(KiCadBoardAppearance.HighContrast.dimmed)
-                Text("Hide").tag(KiCadBoardAppearance.HighContrast.hidden)
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent("Other Layers") {
+                Picker("Other Layers", selection: Binding(get: { appearance.board.highContrast },
+                                                          set: { appearance.setHighContrast($0) })) {
+                    Text("Normal").tag(KiCadBoardAppearance.HighContrast.normal)
+                    Text("Dim").tag(KiCadBoardAppearance.HighContrast.dimmed)
+                    Text("Hide").tag(KiCadBoardAppearance.HighContrast.hidden)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .help("Layers other than the active one shown as they are, dimmed, or hidden (KiCad's high contrast mode)")
+            .help("The layers other than the one worked on: shown as they are, dimmed, or hidden (H)")
             HStack {
                 Menu {
                     ForEach(KiCadBoardAppearance.presets, id: \.name) { preset in
-                        Button(preset.name) {
+                        Button(PCBNames.preset(preset.name)) {
                             sideName = (appearance.apply(preset) ? PCBSide.back : PCBSide.front).rawValue
                         }
                     }
                 } label: {
-                    Text(appearance.controls.preset ?? "Presets")
+                    Text(appearance.controls.preset.map(PCBNames.preset) ?? "Show Layers")
                 }
-                .help("KiCad's built-in layer presets: the layers each shows (the back's seen from underneath)")
+                .help("Sets of layers to show at once: all, the copper, one side's (the bottom's seen from underneath), a side's assembly view")
                 Toggle(isOn: $appearance.highlightTool) { Image(systemName: "highlighter") }
                     .toggleStyle(.button)
-                    .help("Highlight Net: a click highlights the net of what is there, a click on it again or on nothing takes it off (or ` over it, ~ to clear)")
+                    .help("Highlight a net: click something to highlight its net, click it again or click nothing to stop (or ` over it, ~ to clear)")
             }
         }
+        .font(.callout)
     }
 
     static func swiftUI(_ c: KiCadColorTheme.RGBA) -> Color { Color(red: c.r, green: c.g, blue: c.b, opacity: max(c.a, 0.2)) }

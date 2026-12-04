@@ -673,17 +673,7 @@ struct PCBGraphicsBar: View {
         Text("Always").tag(MagneticOption.captureAlways)
     }
 
-    static func layerTitle(_ layer: String) -> String {
-        switch layer {
-        case "F.CrtYd": return "Top Courtyard"
-        case "B.CrtYd": return "Bottom Courtyard"
-        case "Edge.Cuts": return "Board Outline"
-        case "Eco1.User", "Eco2.User", "Margin": return layer
-        default:
-            if layer.hasPrefix("User.") { return layer }
-            return PCBEditBar.textLayerTitle(layer)
-        }
-    }
+    static func layerTitle(_ layer: String) -> String { PCBNames.layer(layer) }
 
     var body: some View {
         if editing.tool == .draw {
@@ -704,7 +694,7 @@ struct PCBGraphicsBar: View {
             }
             .labelsHidden()
             .fixedSize()
-            .help("The kind of dimension, as KiCad's Draw Dimensions has them")
+            .help("The kind of dimension")
             if graphics.dimensionKind == .leader {
                 TextField("Leader", text: $graphics.leaderText).frame(width: 120).help("The words the leader points with")
             }
@@ -717,7 +707,7 @@ struct PCBGraphicsBar: View {
             }
             .labelsHidden()
             .fixedSize()
-            .help("The layer it goes on (Board Outline: the board's edge, drawn as KiCad's Edge.Cuts)")
+            .help("The layer it goes on (Board Outline is the board's edge)")
         }
         if ([.draw, .dimension, .zone, .select] as [PCBEditing.Tool]).contains(editing.tool) {
             // (KiCad's Line Modes: draw and drag at any angle; constrain drawing and dragging to horizontal or
@@ -729,7 +719,7 @@ struct PCBGraphicsBar: View {
             }
             .labelsHidden()
             .fixedSize()
-            .help("KiCad's line modes: lines, polygons, zones and dimensions drawn, points and footprints dragged, at any angle, held to horizontal or vertical, or to 45°; ⌃ lets them go free (and off the grid), and holds a rectangle square")
+            .help("Lines, polygons, zones and dimensions drawn, and points and footprints dragged, at any angle, held to horizontal or vertical, or to 45°; ⌃ lets them go free (and off the grid), and holds a rectangle square")
         }
         if ([.draw, .dimension, .measure, .route, .zone, .text, .select] as [PCBEditing.Tool]).contains(editing.tool) {
             Menu("Magnetic") {
@@ -739,7 +729,7 @@ struct PCBGraphicsBar: View {
                 Toggle("Snap to items on all layers", isOn: $editing.magnetic.allLayers)
             }
             .fixedSize()
-            .help("KiCad's Magnetic Points: what the pointer snaps to (⇧ snaps to nothing)")
+            .help("What the pointer snaps to (⇧ snaps to nothing)")
         }
         if editing.tool == .draw, let width = graphics.tool?.width {
             Text(String(format: "%.2f mm", Double(width) / 1e6)).monospacedDigit().foregroundStyle(.secondary)
@@ -754,7 +744,7 @@ struct PCBGraphicsBar: View {
             Button(e.shape.kind == .polygon ? "Add Corner" : "Split") {
                 if let p = editing.pointer { graphics.addCorner(at: p) }
             }
-            .help("A corner added on the side nearest the pointer (a line or arc split there), as KiCad's point editor adds one")
+            .help("Add a corner on the side nearest the pointer (a line or arc is split there)")
             if e.shape.kind == .polygon {
                 Button("Remove Corner") {
                     if let p = editing.pointer { graphics.removeCorner(near: p) }
