@@ -739,71 +739,19 @@ struct CircuitInspector: View {
     let partCount: Int
     @State private var timeStepText = ""
 
+    /// On the board, the board's own settings come first and the simulation's last: nothing of it is used there
+    private var onBoard: Bool { editor.board == .pcb && partCount > 0 }
+
     var body: some View {
         Form {
-            Section {
-                Toggle("Automatic speed", isOn: Binding(get: { settings.autoSpeed }, set: { automatic in
-                    let current = simulation.status.speed
-                    editor.updateSettings {
-                        $0.autoSpeed = automatic
-                        if !automatic { $0.speed = current }
-                    }
-                }))
-                if settings.autoSpeed {
-                    LabeledContent("Speed", value: Pacing.describe(speed: simulation.status.speed))
-                } else {
-                    Picker("Speed", selection: Binding(get: { settings.speed }, set: { speed in
-                        editor.updateSettings { $0.speed = speed }
-                    })) {
-                        ForEach(speedPresets, id: \.self) { speed in
-                            Text(Pacing.describe(speed: speed)).tag(speed)
-                        }
-                    }
+            if onBoard {
+                PCBDesignSection(editor: editor, board: editor.pcb)
+                Section {
+                    Text("Select a part on the board to see its value, its footprint and its part numbers.")
+                        .foregroundStyle(.secondary)
                 }
-                Toggle("Automatic time step", isOn: Binding(get: { settings.autoTimeStep }, set: { automatic in
-                    let current = simulation.status.timeStep
-                    editor.updateSettings {
-                        $0.autoTimeStep = automatic
-                        if !automatic { $0.timeStep = current }
-                    }
-                }))
-                if settings.autoTimeStep {
-                    LabeledContent("Time step", value: SI.format(simulation.status.timeStep, unit: "s"))
-                } else {
-                    LabeledContent("Time step") {
-                        TextField("Time step", text: $timeStepText)
-                            .labelsHidden()
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 120)
-                            .onSubmit {
-                                if let value = SI.parse(timeStepText), value > 0 {
-                                    editor.updateSettings { $0.timeStep = value }
-                                    timeStepText = SI.format(value, unit: "s")
-                                } else {
-                                    timeStepText = SI.format(settings.timeStep, unit: "s")
-                                }
-                            }
-                    }
-                }
-                LabeledContent("Temperature") {
-                    HStack(spacing: 4) {
-                        Slider(value: Binding(get: { settings.temperature }, set: { celsius in
-                            editor.updateSettingsDuringInteraction { $0.temperature = celsius.rounded() }
-                        }), in: -40...125, onEditingChanged: { editing in
-                            if !editing { editor.endInteraction("Change Temperature") }
-                        })
-                        .frame(maxWidth: 110)
-                        Text(String(format: "%.0f °C", settings.temperature))
-                            .monospacedDigit()
-                            .frame(width: 48, alignment: .trailing)
-                    }
-                }
-                .help("The temperature the diodes and transistors work at: hotter, their junctions drop about 2 mV less per degree")
-                LabeledContent("Circuit time", value: SI.format(simulation.status.time, unit: "s", digits: 4))
-            } header: {
-                Text("Simulation")
-            } footer: {
-                Text("Automatic speed runs in real time when the circuit changes slowly enough to watch, and in slow motion when it changes faster.")
+            } else {
+                simulationSection
             }
             if simulation.hasKeyboard {
                 SequencerSection(editor: editor, sequence: editor.sequence)
@@ -812,15 +760,86 @@ struct CircuitInspector: View {
                 LabeledContent("Parts", value: "\(partCount)")
                 LabeledContent("Nodes", value: "\(simulation.simulator.nodeCount)")
             }
-            // (a board's settings once there is something to put on one)
-            if partCount > 0 { PCBDesignSection(editor: editor, board: editor.pcb) }
-            Section {
-                Text("Select a part to edit it. To add one, pick it in the library and click or drag on the canvas.")
-                    .foregroundStyle(.secondary)
+            if onBoard {
+                simulationSection
+            } else {
+                // (a board's settings once there is something to put on one)
+                if partCount > 0 { PCBDesignSection(editor: editor, board: editor.pcb) }
+                Section {
+                    Text("Select a part to edit it. To add one, pick it in the library and click or drag on the canvas.")
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
         .onAppear { timeStepText = SI.format(settings.timeStep, unit: "s") }
         .onChange(of: settings.timeStep) { _, value in timeStepText = SI.format(value, unit: "s") }
+    }
+
+    @ViewBuilder private var simulationSection: some View {
+        Section {
+            Toggle("Automatic speed", isOn: Binding(get: { settings.autoSpeed }, set: { automatic in
+                let current = simulation.status.speed
+                editor.updateSettings {
+                    $0.autoSpeed = automatic
+                    if !automatic { $0.speed = current }
+                }
+            }))
+            if settings.autoSpeed {
+                LabeledContent("Speed", value: Pacing.describe(speed: simulation.status.speed))
+            } else {
+                Picker("Speed", selection: Binding(get: { settings.speed }, set: { speed in
+                    editor.updateSettings { $0.speed = speed }
+                })) {
+                    ForEach(speedPresets, id: \.self) { speed in
+                        Text(Pacing.describe(speed: speed)).tag(speed)
+                    }
+                }
+            }
+            Toggle("Automatic time step", isOn: Binding(get: { settings.autoTimeStep }, set: { automatic in
+                let current = simulation.status.timeStep
+                editor.updateSettings {
+                    $0.autoTimeStep = automatic
+                    if !automatic { $0.timeStep = current }
+                }
+            }))
+            if settings.autoTimeStep {
+                LabeledContent("Time step", value: SI.format(simulation.status.timeStep, unit: "s"))
+            } else {
+                LabeledContent("Time step") {
+                    TextField("Time step", text: $timeStepText)
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
+                        .frame(maxWidth: 120)
+                        .onSubmit {
+                            if let value = SI.parse(timeStepText), value > 0 {
+                                editor.updateSettings { $0.timeStep = value }
+                                timeStepText = SI.format(value, unit: "s")
+                            } else {
+                                timeStepText = SI.format(settings.timeStep, unit: "s")
+                            }
+                        }
+                }
+            }
+            LabeledContent("Temperature") {
+                HStack(spacing: 4) {
+                    Slider(value: Binding(get: { settings.temperature }, set: { celsius in
+                        editor.updateSettingsDuringInteraction { $0.temperature = celsius.rounded() }
+                    }), in: -40...125, onEditingChanged: { editing in
+                        if !editing { editor.endInteraction("Change Temperature") }
+                    })
+                    .frame(maxWidth: 110)
+                    Text(String(format: "%.0f °C", settings.temperature))
+                        .monospacedDigit()
+                        .frame(width: 48, alignment: .trailing)
+                }
+            }
+            .help("The temperature the diodes and transistors work at: hotter, their junctions drop about 2 mV less per degree")
+            LabeledContent("Circuit time", value: SI.format(simulation.status.time, unit: "s", digits: 4))
+        } header: {
+            Text("Simulation")
+        } footer: {
+            Text("Automatic speed runs in real time when the circuit changes slowly enough to watch, and in slow motion when it changes faster.")
+        }
     }
 }
