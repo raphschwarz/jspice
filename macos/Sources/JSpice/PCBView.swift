@@ -164,6 +164,9 @@ struct PCBView: View {
         let view = PCBTransform(bounds: picture.bounds, scale: scale, mirrored: side == .back)
         return PCBBoardCanvas(board: board, editing: board.editing, appearance: board.appearance, assembly: board.assembly, picture: picture, view: view,
                               side: side, selected: selectedFootprints(picture)) { readout(picture, view, at: $0) }
+            // (the hand assembly darkens the board's picture and has its surround darkened to match: under the
+            // picture is the view's own background, so it is darkened once)
+            .background(PCBPainter.background)
     }
 
     private func canvas(_ picture: KiCadBoardPicture, side: PCBSide? = nil, background: Color = PCBPainter.background) -> some View {
@@ -176,6 +179,7 @@ struct PCBView: View {
                 ScrollView([.horizontal, .vertical]) {
                     PCBBoardCanvas(board: board, editing: board.editing, appearance: board.appearance, assembly: board.assembly, picture: picture, view: view,
                                    side: side, selected: selectedFootprints(picture)) { readout(picture, view, at: $0) }
+                    .background(PCBPainter.background)
                     .overlay(alignment: .topLeading) { PCBZoomAnchor(appearance: board.appearance, view: view) }
                     .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
                 }
@@ -1371,7 +1375,7 @@ struct PCBNetClassRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(netClass.name).font(.callout.weight(.medium))
+            Text(netClass.name).font(.callout.weight(.medium)).foregroundStyle(.primary)
             Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 3) {
                 GridRow {
                     Text("Track").foregroundStyle(.secondary)

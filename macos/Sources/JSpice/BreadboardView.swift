@@ -407,7 +407,7 @@ struct BoardSidePanel: View {
             Section("Parts") {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(part.0).font(.callout.weight(.medium))
+                        Text(part.0).font(.callout.weight(.medium)).foregroundStyle(.primary)
                         Text(part.1).font(.caption.monospaced()).foregroundStyle(.secondary)
                         if let note = part.2 { Text(note).font(.caption).foregroundStyle(.secondary) }
                     }
@@ -417,7 +417,7 @@ struct BoardSidePanel: View {
                 Section("Off the board") {
                     ForEach(Array(offBoard.enumerated()), id: \.offset) { _, item in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.0).font(.callout.weight(.medium))
+                            Text(item.0).font(.callout.weight(.medium)).foregroundStyle(.primary)
                             Text(item.1).font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
                     }

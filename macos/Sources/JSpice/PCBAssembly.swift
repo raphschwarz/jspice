@@ -209,7 +209,7 @@ struct PCBAssemblySection: View {
             }
             if let clicked = clickedFootprint {
                 Text("\(clicked.reference): \(clicked.value)  ·  \(packageName(clicked.libID))\(clicked.isOnBack ? "  ·  underneath" : "")")
-                    .font(.callout.weight(.medium))
+                    .font(.callout.weight(.medium)).foregroundStyle(.primary)
             }
             ForEach(lines) { line in row(line) }
             let done = lines.reduce(0) { $0 + $1.footprints.filter(assembly.placed.contains).count }

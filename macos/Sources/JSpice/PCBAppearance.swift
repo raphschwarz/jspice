@@ -643,7 +643,7 @@ struct PCBAppearancePanel: View {
                 ForEach(nets.rows) { row in
                     HStack(spacing: 8) {
                         swatch(row.color, opacity: false) { appearance.setNetColor(row.code, $0) }
-                        Text(row.name).lineLimit(1)
+                        Text(row.name).foregroundStyle(row.visible ? .primary : .secondary).lineLimit(1)
                         Spacer(minLength: 0)
                         eye(row.visible, help: row.visible ? "Hide \(row.name)'s unrouted connections" : "Show \(row.name)'s unrouted connections") {
                             appearance.toggleNet(row.code)
@@ -666,7 +666,7 @@ struct PCBAppearancePanel: View {
                         } else {
                             swatch(row.color, opacity: true) { appearance.setNetclassColor(row.name, $0) }
                         }
-                        Text(row.name).lineLimit(1)
+                        Text(row.name).foregroundStyle(row.visible ? .primary : .secondary).lineLimit(1)
                         Spacer(minLength: 0)
                         eye(row.visible, help: "Show or hide the unrouted connections of the nets in \(row.name)") {
                             appearance.showNetclass(row.name, !row.visible)
