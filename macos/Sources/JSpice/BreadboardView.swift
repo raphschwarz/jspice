@@ -388,7 +388,8 @@ struct BoardSidePanel: View {
         List {
             Section {
                 if problems.isEmpty {
-                    Label("Every connection checked against the schematic", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                    Label("Matches the schematic", systemImage: "checkmark.seal.fill")
+                        .help("Every connection on the board was checked against the schematic").foregroundStyle(.green)
                 } else {
                     ForEach(problems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
                 }
