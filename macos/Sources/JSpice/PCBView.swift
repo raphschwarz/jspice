@@ -1261,7 +1261,7 @@ struct PCBEditBar: View {
             // (the copper layer worked on: always here, whatever the tool and whatever the panel beside the board shows)
             Picker("Layer", selection: $editing.layer) {
                 ForEach(editing.layers, id: \.self) { layer in
-                    Label { Text(Self.title(layer)) } icon: { Image(systemName: "square.fill").foregroundStyle(PCBPainter.color(layer)) }
+                    Label { Text(PCBNames.layer(layer)) } icon: { Image(systemName: "square.fill").foregroundStyle(PCBPainter.color(layer)) }
                         .tag(layer)
                 }
             }
@@ -1546,6 +1546,7 @@ struct PCBOutlineRow: View {
                     field(\.height, "Its height")
                     Text("mm").foregroundStyle(.secondary)
                 }
+                .fixedSize()
             }
             .onChange(of: width) { _, value in edited.width = value }
             .onChange(of: height) { _, value in edited.height = value }
@@ -1567,7 +1568,7 @@ struct PCBOutlineRow: View {
                   format: .number.precision(.fractionLength(0...2)))
             .labelsHidden()
             .multilineTextAlignment(.trailing)
-            .frame(width: 52)
+            .frame(width: 46)
             .onSubmit { commit() }
             .help(help + " (mm)")
     }
@@ -1775,15 +1776,30 @@ struct PCBSidePanel: View {
         }
     }
 
-    /// A list of board houses to choose from, drawn as the buttons beside it are
-    private func makerMenu<Content: View>(_ title: String, systemImage: String, help: String, @ViewBuilder content: () -> Content) -> some View {
-        Menu(content: content) {
-            Label(title, systemImage: systemImage)
+    /// A button as the others of the list are, with a mark that it opens a menu: the menu popped up under the pointer
+    /// (a SwiftUI Menu in a list is drawn smaller and grey, as if it could not be chosen)
+    private func menuButton(_ title: String, systemImage: String, help: String, items: @escaping () -> [PopUpMenu.Item]) -> some View {
+        Button {
+            PopUpMenu.show(items())
+        } label: {
+            HStack(spacing: 4) {
+                Label(title, systemImage: systemImage)
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            }
         }
-        .menuStyle(.button)
-        .menuIndicator(.visible)
         .disabled(board.busy != nil)
         .help(help)
+    }
+
+    /// The board houses to make the fabrication files for, with KiCad (`port` false) or JSpice's own writers
+    private func fabricationItems(port: Bool) -> [PopUpMenu.Item] {
+        func make(_ maker: KiCadFabrication.Maker) -> PopUpMenu.Item {
+            PopUpMenu.Item.action(maker.title + "…", { if port { board.fabricateWithoutKiCad(maker) } else { board.fabricate(maker) } })
+        }
+        var items: [PopUpMenu.Item] = KiCadFabrication.Maker.allCases.filter { $0 != .generic }.map { make($0) }
+        items.append(PopUpMenu.Item.separator)
+        items.append(make(.generic))
+        return items
     }
 
     /// What to do with the board, in the order of making one
@@ -1794,31 +1810,20 @@ struct PCBSidePanel: View {
             Button("Check Design Rules", systemImage: "checklist") { board.checkDesignRules() }
                 .disabled(board.busy != nil)
                 .help("KiCad's full design rules check of the board; what it finds is listed below and marked on the board")
-            makerMenu("Board House Limits", systemImage: "ruler",
-                      help: "A board house's manufacturing limits against the board's rules, and applied to them") {
-                ForEach(KiCadFabrication.Maker.allCases.filter { !$0.services.isEmpty }) { maker in
-                    Button(maker.title + "…") { board.limitsSheet = maker }
+            menuButton("Board House Limits", systemImage: "ruler",
+                       help: "A board house's manufacturing limits against the board's rules, and applied to them") {
+                KiCadFabrication.Maker.allCases.filter { !$0.services.isEmpty }.map { maker in
+                    PopUpMenu.Item.action(maker.title + "…", { board.limitsSheet = maker })
                 }
             }
         }
         .buttonStyle(.borderless)
         Section("Fabrication") {
-            makerMenu("Fabrication Files", systemImage: "shippingbox",
-                      help: "The files a board house makes the board from: Gerbers, drill files, and for assembly its positions and bill of materials") {
-                ForEach(KiCadFabrication.Maker.allCases.filter { $0 != .generic }) { maker in
-                    Button(maker.title + "…") { board.fabricate(maker) }
-                }
-                Divider()
-                Button(KiCadFabrication.Maker.generic.title + "…") { board.fabricate(.generic) }
-                Divider()
+            menuButton("Fabrication Files", systemImage: "shippingbox",
+                       help: "The files a board house makes the board from: Gerbers, drill files, and for assembly its positions and bill of materials") {
                 // (JSpice's own writers: no STEP model and no picture, which need KiCad)
-                Menu("Without KiCad") {
-                    ForEach(KiCadFabrication.Maker.allCases.filter { $0 != .generic }) { maker in
-                        Button(maker.title + "…") { board.fabricateWithoutKiCad(maker) }
-                    }
-                    Divider()
-                    Button(KiCadFabrication.Maker.generic.title + "…") { board.fabricateWithoutKiCad(.generic) }
-                }
+                fabricationItems(port: false)
+                    + [PopUpMenu.Item.separator, PopUpMenu.Item.submenu("Without KiCad", fabricationItems(port: true))]
             }
             Button("Panelize…", systemImage: "square.grid.2x2") { board.panelSheet = true }
                 .disabled(board.busy != nil)

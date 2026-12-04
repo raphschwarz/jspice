@@ -31,6 +31,10 @@ enum ScreenshotRunner {
         var pcb: String?
         /// Tracks routed on the board in the PCB view first
         var route: Routing?
+        /// The tab of the panel beside the board: Board (0), Layers (1), Objects (2), Nets (3)
+        var panel = 0
+        /// The hand assembly on, its first value lit
+        var assembly = false
     }
 
     enum Routing {
@@ -103,6 +107,10 @@ enum ScreenshotRunner {
         Shot(name: "62-pcb-blinker-light", example: nil, dark: false, seconds: 1.5, select: .capacitor, board: .pcb, pcb: "docs/pcb/blinker"),
         Shot(name: "63-pcb-routing-dark", example: nil, dark: true, seconds: 1, board: .pcb, pcb: "docs/pcb/blinker", route: .one),
         Shot(name: "64-pcb-routed-light", example: nil, dark: false, seconds: 1, board: .pcb, pcb: "docs/pcb/blinker", route: .all),
+        Shot(name: "67-pcb-layers-dark", example: nil, dark: true, seconds: 1.5, board: .pcb, pcb: "docs/pcb/blinker", panel: 1),
+        Shot(name: "68-pcb-objects-light", example: nil, dark: false, seconds: 1.5, board: .pcb, pcb: "docs/pcb/blinker", panel: 2),
+        Shot(name: "69-pcb-nets-dark", example: nil, dark: true, seconds: 1.5, board: .pcb, pcb: "docs/pcb/blinker", panel: 3),
+        Shot(name: "70-pcb-assembly-light", example: nil, dark: false, seconds: 1.5, board: .pcb, pcb: "docs/pcb/blinker", assembly: true),
     ]
 
     static func run(outputDirectory: String, selfTest: Bool, drawings: Bool = false) {
@@ -252,6 +260,9 @@ enum ScreenshotRunner {
             }
             editor.tool = shot.tool
             editor.board = shot.board
+            // (the panel beside the board on the tab asked for; the hand assembly on or off)
+            UserDefaults.standard.set(shot.panel, forKey: "pcbPanelTab")
+            editor.pcb.assembly.active = shot.assembly
             if let board, let pcb = shot.pcb {
                 // (to route: the board without its tracks and vias)
                 if shot.route != nil { for item in board.copperItems { board.root.remove(item) } }
@@ -284,6 +295,7 @@ enum ScreenshotRunner {
             window.orderOut(nil)
             window.close()
         }
+        UserDefaults.standard.removeObject(forKey: "pcbPanelTab")
     }
 
 }

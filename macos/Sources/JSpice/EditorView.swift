@@ -78,6 +78,8 @@ struct EditorView: View {
         }
         .focusedSceneObject(editor)
         .onAppear {
+            // (a window that opens on a board: the library put away from the start)
+            if shown != .schematic { columns = .detailOnly }
             editor.undoManager = undoManager
             editor.fileURL = fileURL
             // the board looked for (or what it needs first), saved or not
