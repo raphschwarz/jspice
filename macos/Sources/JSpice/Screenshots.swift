@@ -296,6 +296,103 @@ enum ScreenshotRunner {
             window.close()
         }
         UserDefaults.standard.removeObject(forKey: "pcbPanelTab")
+        await dialogs(to: directory)
+    }
+
+    /// A window on the blinker's board in the PCB view, or on its schematic, for a sheet to open on
+    private static func dialogWindow(board shown: BoardKind) -> (window: NSWindow, editor: EditorState)? {
+        let pcb = "docs/pcb/blinker"
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: pcb + ".jspice")),
+              let circuit = try? JSONDecoder().decode(Circuit.self, from: data),
+              let board = try? KiCadBoard.read(URL(fileURLWithPath: pcb + ".kicad_pcb")) else { return nil }
+        let document = CircuitDocument(circuit: circuit)
+        let editor = EditorState(document: document)
+        editor.board = shown
+        let project = (try? Data(contentsOf: URL(fileURLWithPath: pcb + ".kicad_pro")))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        editor.pcb.show(board, name: "blinker.kicad_pcb", project: project)
+        let controller = NSHostingController(rootView: EditorView(document: document, editor: editor))
+        controller.sceneBridgingOptions = [.toolbars, .title]
+        let window = NSWindow(contentViewController: controller)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.title = "blinker"
+        window.setContentSize(NSSize(width: 1440, height: 900))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        return (window, editor)
+    }
+
+    /// The app's sheets, each opened as its command opens it and photographed alone (the window under it is in the
+    /// other screenshots), and the Settings window: what a person meets one step behind the views
+    private static func dialogs(to directory: URL) async {
+        typealias Open = @MainActor (EditorState) async -> Void
+        let onBoard: [(name: String, dark: Bool, open: Open)] = [
+            ("71-sheet-panelize-light", false, { $0.pcb.panelSheet = true }),
+            ("72-sheet-parts-prices-dark", true, { $0.pcb.sourcingSheet = true }),
+            ("73-sheet-board-house-limits-light", false, { $0.pcb.limitsSheet = .jlcpcb }),
+            ("74-sheet-stackup-dark", true, { $0.pcb.editing.openStackup() }),
+            ("75-sheet-footprint-properties-light", false, { editor in
+                guard let footprint = editor.pcb.picture?.footprints.first?.uuid else { return }
+                editor.pcb.editing.editProperties(footprints: [footprint], atPointer: false)
+            }),
+            ("76-sheet-pad-properties-dark", true, { editor in
+                guard let pad = editor.pcb.picture?.pads.first else { return }
+                editor.pcb.editing.pointerMoved(pad.center)
+                editor.pcb.editing.editProperties(footprints: [])
+            }),
+            ("77-sheet-teardrops-light", false, { $0.pcb.editing.editTeardrops() }),
+            ("78-sheet-array-dark", true, { editor in
+                guard let footprint = editor.pcb.picture?.footprints.first?.uuid else { return }
+                editor.pcb.editing.openArray(footprints: [footprint])
+            }),
+            ("79-sheet-rules-light", false, { $0.pcb.editing.openRulesEditor() }),
+        ]
+        let onSchematic: [(name: String, dark: Bool, open: Open)] = [
+            ("80-sheet-title-block-dark", true, { $0.schematicSheet = .titleBlock }),
+            ("81-sheet-check-schematic-light", false, { $0.checkSchematic() }),
+            ("82-sheet-shortcuts-dark", true, { $0.showShortcuts = true }),
+            ("83-sheet-new-part-light", false, { $0.showNewPart = true }),
+        ]
+        for (shown, list) in [(BoardKind.pcb, onBoard), (BoardKind.schematic, onSchematic)] {
+            for dialog in list {
+                NSApp.appearance = NSAppearance(named: dialog.dark ? .darkAqua : .aqua)
+                guard let (window, editor) = dialogWindow(board: shown) else { return }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                await dialog.open(editor)
+                // (a sheet that waits for the board's engine: up to six seconds for it to come down)
+                for _ in 0..<12 where window.attachedSheet == nil { try? await Task.sleep(nanoseconds: 500_000_000) }
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                if let sheet = window.attachedSheet {
+                    InteractionTest.capture(sheet, to: directory.appendingPathComponent("\(dialog.name).png"))
+                    window.endSheet(sheet)
+                } else {
+                    print("no sheet opened for \(dialog.name)")
+                }
+                window.orderOut(nil)
+                window.close()
+            }
+        }
+        // the sheet opened from a net class's row, and the Settings window: each in a window of its own
+        if let (window, editor) = dialogWindow(board: .pcb) {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            let netClass = editor.pcb.netClasses.first ?? KiCadProject.NetClass(name: "Default", trackWidth: 0.2, clearance: 0.2)
+            for (name, dark, view) in [("84-sheet-impedance-dark", true, AnyView(PCBImpedanceSheet(board: editor.pcb, netClass: netClass))),
+                                       ("85-settings-light", false, AnyView(SettingsView()))] {
+                NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                let own = NSWindow(contentViewController: NSHostingController(rootView: view))
+                own.styleMask = [.titled, .closable]
+                own.title = name.hasPrefix("85") ? "Settings" : ""
+                own.center()
+                own.makeKeyAndOrderFront(nil)
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                InteractionTest.capture(own, to: directory.appendingPathComponent("\(name).png"))
+                own.orderOut(nil)
+                own.close()
+            }
+            window.orderOut(nil)
+            window.close()
+        }
     }
 
 }
