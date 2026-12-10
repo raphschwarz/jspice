@@ -61,7 +61,7 @@ struct PCBFabricationLimitsSheet: View {
                     Button("Apply \(maker.title)'s Limits") { apply(limits) }
                         .keyboardShortcut(.defaultAction)
                         .disabled(!loaded || applying)
-                        .help("The limits made the board's rules: its Board Setup constraints, in its KiCad project, and \(maker.title)'s custom rules as a section of its rules file (.kicad_dru), in place of any board house's it had. Routing, checks and fills go by them from then on")
+                        .help("The limits made the board's rules: its constraints, in its project, and \(maker.title)'s custom rules as a section of its rules file, in place of any board house's it had. Routing, checks and fills go by them from then on")
                 }
             } else {
                 Text("No limits are known for \(maker.title).").foregroundStyle(.secondary)

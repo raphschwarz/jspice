@@ -1804,7 +1804,7 @@ extension PCBEditing {
         guard await place({ $0.setCopperLayerCount(count) }) else { return }
         await applying?.value
         if !layers.contains(layer) { layer = layers.first ?? "F.Cu" }
-        message = "\(count) copper layers: the stackup brought to them as KiCad's Board Setup brings it"
+        message = "\(count) copper layers: the stackup brought to them"
     }
 }
 

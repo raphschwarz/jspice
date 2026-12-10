@@ -168,8 +168,8 @@ struct PCBPropertiesBar: View {
             if editing.tool == .select && (editing.zoneSelection != nil || editing.footprintSelection.count == 1) {
                 Button("Properties…") { editing.editProperties(footprints: editing.footprintSelection, atPointer: false) }
                     .help(editing.zoneSelection != nil
-                          ? "The zone's properties, as KiCad's zone properties dialog sets them (E; E over a pad, the pad's)"
-                          : "The footprint's properties, as KiCad's footprint properties dialog sets them (E; E over a pad, the pad's)")
+                          ? "The zone's properties (E; E over a pad, the pad's)"
+                          : "The footprint's properties (E; E over a pad, the pad's)")
             }
             if editing.tool == .select && (editing.zoneSelection != nil || !editing.footprintSelection.isEmpty || !editing.selection.isEmpty) {
                 Button("Toggle Lock") { editing.toggleLock(footprints: editing.footprintSelection) }

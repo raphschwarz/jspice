@@ -1826,9 +1826,12 @@ struct PCBSidePanel: View {
         Section("Fabrication") {
             menuButton("Fabrication Files", systemImage: "shippingbox",
                        help: "The files a board house makes the board from: Gerbers, drill files, and for assembly its positions and bill of materials") {
-                // (JSpice's own writers: no STEP model and no picture, which need KiCad)
-                fabricationItems(port: false)
-                    + [PopUpMenu.Item.separator, PopUpMenu.Item.submenu("Without KiCad", fabricationItems(port: true))]
+                // (JSpice's own writers: no STEP model and no picture, which need KiCad; where KiCad is not installed
+                // the items above are made by them already, and the submenu would only say the same twice)
+                var items = fabricationItems(port: false)
+                if case .noKiCad = board.availability { return items }
+                items += [PopUpMenu.Item.separator, PopUpMenu.Item.submenu("Without KiCad", fabricationItems(port: true))]
+                return items
             }
             Button("Panelize…", systemImage: "square.grid.2x2") { board.panelSheet = true }
                 .disabled(board.busy != nil)
@@ -1910,7 +1913,7 @@ struct PCBDRCSection: View {
                 }
             }
             if board.drc == nil {
-                Text("JSpice's own check: KiCad's checks of clearances, track widths, holes, the board's edges and connections. PCB ▸ Check Design Rules runs KiCad's full check.")
+                Text("Checked as you work: clearances, track widths, holes, the board's edges and connections. Check Design Rules runs KiCad's full check.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
