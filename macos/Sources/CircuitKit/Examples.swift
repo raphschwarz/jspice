@@ -826,7 +826,7 @@ public enum Examples {
     /// The same fuzz played by a recorded guitar riff (an audio input), or by a real guitar through the Mac's input
     static let guitarFuzz = Example(
         id: "guitar-fuzz", title: "Fuzz Face on a guitar riff (sound)",
-        summary: "The Fuzz Face played by a recorded guitar riff from an audio input part. Turn on sound; choose your own sound file in the inspector, or set the input to the Mac's live input and plug in a guitar. File ▸ Export Sound writes the result to a WAV file.",
+        summary: "The Fuzz Face played by a recorded guitar riff from an audio input part. Turn on sound; choose your own sound file in the inspector, or set the input to the Mac's live input and plug in a guitar. File ▸ Export ▸ Sound writes the result to a WAV file.",
         symbol: "guitars",
         circuit: drawn(fuzzFaceParts(guitar: NetlistPart(kind: .audioInput, name: "GTR", params: ["level": 0.15, "loop": 1],
                                                          connections: ["plus": "gtr", "minus": "GND"])),

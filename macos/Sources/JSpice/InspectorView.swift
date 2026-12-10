@@ -334,7 +334,7 @@ struct KnobMotionSection: View {
         } header: {
             Text("Movement")
         } footer: {
-            Text("Turns the knob from one position to the other and back by itself, slowing at each end, while you listen and watch the scopes. It goes back where it was when it stops; File ▸ Export Sound records it moving.")
+            Text("Turns the knob from one position to the other and back by itself, slowing at each end, while you listen and watch the scopes. It goes back where it was when it stops; File ▸ Export ▸ Sound records it moving.")
         }
         .onChange(of: period) { _, _ in restart() }
         .onAppear {

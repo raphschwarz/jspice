@@ -622,7 +622,7 @@ final class EditorState: ObservableObject {
         }
     }
 
-    /// Renders the circuit's speaker to a WAV file, offline, for as long as asked (File ▸ Export Sound)
+    /// Renders the circuit's speaker to a WAV file, offline, for as long as asked (File ▸ Export ▸ Sound)
     func exportSound() {
         guard let speaker = circuit.elements.firstIndex(where: { $0.kind == .speaker }) else {
             let alert = NSAlert()
