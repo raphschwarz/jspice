@@ -273,6 +273,12 @@ struct PCBZonePropertiesSheet: View {
     @State var p: ZoneProperties
     @State private var problem: String?
 
+    init(editing: PCBEditing, uuid: String, p: ZoneProperties) {
+        self.editing = editing
+        self.uuid = uuid
+        _p = State(initialValue: p)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(p.isRuleArea ? "Rule Area Properties" : "Copper Zone Properties").font(.headline)
@@ -455,9 +461,16 @@ struct PCBFootprintPropertiesSheet: View {
     private static let mandatory: Set<String> = ["Reference", "Value", "Datasheet", "Description", "Footprint"]
 
     /// The page shown: the fields and the footprint's place (0), or its clearances (1)
-    @State private var page = 0
+    @State private var page: Int
     /// The field whose text's size, pen, place and angle are shown
     @State private var styled: Int?
+
+    init(editing: PCBEditing, uuid: String, p: FootprintProperties, page: Int = 0) {
+        self.editing = editing
+        self.uuid = uuid
+        _p = State(initialValue: p)
+        _page = State(initialValue: page)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -663,7 +676,14 @@ struct PCBPadPropertiesSheet: View {
     }
 
     /// The page shown: the pad, its hole and its layers (0), or its clearances and thermal reliefs (1)
-    @State private var page = 0
+    @State private var page: Int
+
+    init(editing: PCBEditing, uuid: String, p: PadProperties, page: Int = 0) {
+        self.editing = editing
+        self.uuid = uuid
+        _p = State(initialValue: p)
+        _page = State(initialValue: page)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

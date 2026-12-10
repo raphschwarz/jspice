@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import CircuitKit
 import KiCadKit
+import KiCadRouter
 
 /// `JSpice --screenshots <directory>` opens example circuits in real windows, lets them simulate, saves a PNG of each
 /// window and quits. Used by CI to check the interface without a person at the screen.
@@ -389,6 +390,32 @@ enum ScreenshotRunner {
                let model = await editor.pcb.editing.footprintEditor(for: footprint) {
                 views.append(("87-footprint-editor-dark", true, AnyView(PCBFootprintEditorSheet(model: model))))
             }
+            // the properties sheets' second pages, each with the values its command reads, and a copper zone's sheet
+            // (the board has no zone: one as the zone tool would start it)
+            let editing = editor.pcb.editing
+            func read(_ open: () -> Void) async -> PCBPropertiesSheet? {
+                open()
+                for _ in 0..<12 where editing.propertiesSheet == nil { try? await Task.sleep(nanoseconds: 500_000_000) }
+                defer { editing.propertiesSheet = nil }
+                return editing.propertiesSheet
+            }
+            if let footprint = editor.pcb.picture?.footprints.first?.uuid,
+               case .footprint(let uuid, let p)? = await read({ editing.editProperties(footprints: [footprint], atPointer: false) }) {
+                views.append(("89-sheet-footprint-clearances-light", false,
+                              AnyView(PCBFootprintPropertiesSheet(editing: editing, uuid: uuid, p: p, page: 1))))
+            }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if let pad = editor.pcb.picture?.pads.first,
+               case .pad(let uuid, let p)? = await read({
+                   editing.pointerMoved(pad.center)
+                   editing.editProperties(footprints: [])
+               }) {
+                views.append(("90-sheet-pad-clearances-dark", true, AnyView(PCBPadPropertiesSheet(editing: editing, uuid: uuid, p: p, page: 1))))
+            }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            var zone = ZoneProperties()
+            zone.net = editing.nets.first
+            views.append(("91-sheet-zone-properties-light", false, AnyView(PCBZonePropertiesSheet(editing: editing, uuid: "", p: zone))))
             for (name, dark, view) in views {
                 NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 let own = NSWindow(contentViewController: NSHostingController(rootView: view))
