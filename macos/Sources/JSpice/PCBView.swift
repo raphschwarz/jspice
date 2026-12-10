@@ -1414,7 +1414,7 @@ struct PCBNetClassRow: View {
         TextField("", value: Binding(get: { edited[keyPath: key] }, set: { edited[keyPath: key] = $0 }),
                   format: .number.precision(.fractionLength(0...3)))
             .labelsHidden()
-            .frame(width: 52)
+            .frame(width: 52, alignment: .leading)
             .onSubmit { commit() }
             .help(help + " (mm)")
     }
@@ -1982,7 +1982,7 @@ struct PCBTeardropSheet: View {
                     }
                 }
             }
-            Text("Lengths and widths are parts of the pad's or via's size, as in KiCad's Set Teardrops dialog.")
+            Text("Lengths and widths are parts of the pad's or via's size.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()

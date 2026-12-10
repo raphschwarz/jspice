@@ -130,7 +130,7 @@ struct SchematicCheckSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Check Schematic").font(.headline)
             if let check {
-                Text("\(check.errors) errors, \(check.warnings) warnings, as KiCad's electrical rules check finds them")
+                Text("\(check.errors) error\(check.errors == 1 ? "" : "s"), \(check.warnings) warning\(check.warnings == 1 ? "" : "s")")
                     .font(.callout).foregroundStyle(.secondary)
                 List(check.issues, selection: $chosen) { issue in
                     HStack(alignment: .top) {
@@ -168,6 +168,9 @@ struct TitleBlockSheet: View {
     @State private var block = SchematicTitleBlock()
 
     var body: some View {
+        Text("Title Block").font(.headline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding([.horizontal, .top])
         Form {
             TextField("Title", text: $block.title)
             TextField("Revision", text: $block.revision)

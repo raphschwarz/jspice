@@ -81,29 +81,29 @@ struct PCBStackupSheet: View {
             Text("Board Finish").font(.headline)
             Grid(alignment: .leading, verticalSpacing: 6) {
                 GridRow {
-                    Text("Copper finish").gridColumnAlignment(.trailing)
+                    Text("Copper finish").fixedSize().gridColumnAlignment(.trailing)
                     Picker("", selection: $stackup.finish) {
                         ForEach(options(BoardStackup.finishes, current: stackup.finish), id: \.self) { Text($0).tag($0) }
                     }
                     .labelsHidden()
-                    .frame(width: 200)
+                    .frame(width: 200, alignment: .leading)
                 }
                 GridRow {
-                    Text("").gridColumnAlignment(.trailing)
+                    Text("").fixedSize().gridColumnAlignment(.trailing)
                     Toggle("Impedance controlled", isOn: $stackup.dielectricConstraints)
                 }
                 GridRow {
-                    Text("Edge card connectors").gridColumnAlignment(.trailing)
+                    Text("Edge card connectors").fixedSize().gridColumnAlignment(.trailing)
                     Picker("", selection: $stackup.edgeConnector) {
                         Text("None").tag(0)
                         Text("Yes").tag(1)
                         Text("Yes, bevelled").tag(2)
                     }
                     .labelsHidden()
-                    .frame(width: 200)
+                    .frame(width: 200, alignment: .leading)
                 }
                 GridRow {
-                    Text("").gridColumnAlignment(.trailing)
+                    Text("").fixedSize().gridColumnAlignment(.trailing)
                     Toggle("Plated board edge", isOn: $stackup.edgePlating)
                 }
             }
@@ -125,7 +125,7 @@ struct PCBStackupSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 860, height: 640)
+        .frame(width: 920, height: 640)
     }
 
     /// A list's choices, with the value it has where it is not one of them (a user's own)
@@ -137,16 +137,17 @@ struct PCBStackupSheet: View {
     private func row(_ i: Int, _ j: Int) -> some View {
         let item = stackup.items[i]
         GridRow {
-            Text(j == 0 ? item.layer.map(PCBNames.layer) ?? "Dielectric \(item.dielectricID)" : "").lineLimit(1)
+            Text(j == 0 ? item.layer.map(PCBNames.layer) ?? "Dielectric \(item.dielectricID)" : "").fixedSize()
             if item.kind == .dielectric && j == 0 {
                 Picker("", selection: $stackup.items[i].typeName) {
                     Text("core").tag("core")
                     Text("prepreg").tag("prepreg")
                 }
                 .labelsHidden()
-                .frame(width: 90)
+                .frame(width: 90, alignment: .leading)
             } else {
-                Text(j == 0 ? item.typeName : "").foregroundStyle(.secondary)
+                // (a silkscreen's, mask's or paste's type is its name again: not said twice)
+                Text(j == 0 && item.kind == .copper ? item.typeName : "").foregroundStyle(.secondary).fixedSize()
             }
             if item.isMaterialEditable {
                 material(i, j)
@@ -175,7 +176,7 @@ struct PCBStackupSheet: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 130)
+                .frame(width: 130, alignment: .leading)
             } else {
                 Text("")
             }

@@ -377,13 +377,16 @@ struct ShortcutsSheet: View {
     private func section(_ title: String, _ rows: [(String, String)]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline)
-            ForEach(rows, id: \.0) { keys, action in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(keys)
-                        .font(.callout.monospaced())
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 70, alignment: .leading)
-                    Text(action).font(.callout)
+            // (a column of keys as wide as the section's longest, so what they do lines up)
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
+                ForEach(rows, id: \.0) { keys, action in
+                    GridRow {
+                        Text(keys)
+                            .font(.callout.monospaced())
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                        Text(action).font(.callout)
+                    }
                 }
             }
         }

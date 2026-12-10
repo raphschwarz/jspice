@@ -62,21 +62,21 @@ struct PCBSourcingSheet: View {
             HStack(alignment: .top, spacing: 20) {
                 Grid(alignment: .leading, verticalSpacing: 6) {
                     GridRow {
-                        Text("Supplier").gridColumnAlignment(.trailing)
+                        Text("Supplier").fixedSize().gridColumnAlignment(.trailing)
                         Picker("", selection: $supplierName) {
                             ForEach(PartSupplier.allCases) { Text($0.title).tag($0.rawValue) }
                         }
                         .labelsHidden()
-                        .frame(width: 180)
+                        .frame(width: 180, alignment: .leading)
                     }
                     GridRow {
-                        Text("Boards").gridColumnAlignment(.trailing)
+                        Text("Boards").fixedSize().gridColumnAlignment(.trailing)
                         Stepper(value: $boards, in: 1...100_000) {
                             TextField("", value: $boards, format: .number).frame(width: 70)
                         }
                     }
                     GridRow {
-                        Text("Deliver to").gridColumnAlignment(.trailing)
+                        Text("Deliver to").fixedSize().gridColumnAlignment(.trailing)
                         HStack {
                             TextField("Country", text: $country).frame(width: 44)
                             Text("in")
@@ -85,7 +85,7 @@ struct PCBSourcingSheet: View {
                     }
                     .help("The country (ISO code, US, FR) and currency (USD, EUR) prices are given for. Mouser gives them in its account's currency.")
                     GridRow {
-                        Text("").gridColumnAlignment(.trailing)
+                        Text("").fixedSize().gridColumnAlignment(.trailing)
                         Toggle("Authorized sellers only", isOn: $authorizedOnly)
                     }
                 }
@@ -141,7 +141,7 @@ struct PCBSourcingSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 900, height: 600)
+        .frame(width: 960, height: 600)
         .task { load() }
         .onChange(of: supplierName) { _, _ in
             credentials = SourcingKeychain.values(supplier)
@@ -156,11 +156,11 @@ struct PCBSourcingSheet: View {
     private var table: some View {
         Table(lines.enumerated().map { Row(id: $0.offset, element: $0.element) }) {
             TableColumn("References") { row in Text(row.element.bom.references.joined(separator: ", ")).lineLimit(2) }
-                .width(min: 80, ideal: 120)
+                .width(min: 70, ideal: 100)
             TableColumn("Qty") { row in Text("\(row.element.needed)") }
                 .width(40)
             TableColumn("Value") { row in Text(row.element.bom.value) }
-                .width(min: 60, ideal: 80)
+                .width(min: 50, ideal: 70)
             TableColumn("Part") { row in
                 let c = row.element.choice
                 let mpn = c?.part.mpn ?? (row.element.bom.mpn.isEmpty ? row.element.bom.partNumber : row.element.bom.mpn)
@@ -169,7 +169,7 @@ struct PCBSourcingSheet: View {
                     if let maker = c?.part.manufacturer, !maker.isEmpty { Text(maker).font(.caption).foregroundStyle(.secondary) }
                 }
             }
-            .width(min: 120, ideal: 160)
+            .width(min: 110, ideal: 150)
             TableColumn("Seller") { row in
                 if let c = row.element.choice {
                     if let url = URL(string: c.offer.url), !c.offer.url.isEmpty {
@@ -181,7 +181,7 @@ struct PCBSourcingSheet: View {
                     Text(row.element.note ?? "").foregroundStyle(.secondary)
                 }
             }
-            .width(min: 90, ideal: 120)
+            .width(min: 80, ideal: 110)
             TableColumn("Stock") { row in
                 if let c = row.element.choice {
                     Text(c.offer.stock.map { "\($0)" } ?? "?")
@@ -189,13 +189,13 @@ struct PCBSourcingSheet: View {
                         .help(c.shortfall > 0 ? "\(c.shortfall) fewer in stock than the order needs" : "")
                 }
             }
-            .width(70)
+            .width(60)
             TableColumn("Order") { row in Text(row.element.choice.map { "\($0.orderQuantity)" } ?? "") }
                 .width(50)
             TableColumn("Each") { row in Text(row.element.choice.map { money($0.unitPrice, $0.currency, digits: 4) } ?? "") }
-                .width(70)
+                .width(64)
             TableColumn("Total") { row in Text(row.element.choice.map { money($0.extended, $0.currency, digits: 2) } ?? "") }
-                .width(70)
+                .width(64)
         }
     }
 

@@ -26,17 +26,17 @@ struct PCBPanelSheet: View {
                     countRow("Rows", $d.rows)
                     countRow("Columns", $d.columns)
                     GridRow {
-                        Text("Separation").gridColumnAlignment(.trailing)
+                        Text("Separation").fixedSize().gridColumnAlignment(.trailing)
                         Picker("", selection: $d.separation) {
                             Text("Tabs and mouse bites").tag(PanelDescription.Separation.mouseBites)
                             Text("V-cuts").tag(PanelDescription.Separation.vCuts)
                         }
                         .labelsHidden()
-                        .frame(width: 180)
+                        .frame(width: 180, alignment: .leading)
                     }
                     numberRow("Spacing", $d.spacing, "mm")
                     GridRow {
-                        Text("Rails").gridColumnAlignment(.trailing)
+                        Text("Rails").fixedSize().gridColumnAlignment(.trailing)
                         Picker("", selection: $d.rails) {
                             Text("Top and bottom").tag(PanelDescription.Rails.topBottom)
                             Text("Left and right").tag(PanelDescription.Rails.leftRight)
@@ -44,7 +44,7 @@ struct PCBPanelSheet: View {
                             Text("None").tag(PanelDescription.Rails.none)
                         }
                         .labelsHidden()
-                        .frame(width: 180)
+                        .frame(width: 180, alignment: .leading)
                     }
                     numberRow("Rail width", $d.railWidth, "mm")
                     // (what a panel is most often asked: above; the rest, with values that suit most board houses, here)
@@ -68,18 +68,18 @@ struct PCBPanelSheet: View {
                             numberRow("Set back into the board", $d.biteSetback, "mm")
                         } else {
                             GridRow {
-                                Text("V-cut layer").gridColumnAlignment(.trailing)
+                                Text("V-cut layer").fixedSize().gridColumnAlignment(.trailing)
                                 TextField("", text: $d.vCutLayer).frame(width: 100)
                             }
                         }
                         numberRow("Corner radius", $d.cornerRadius, "mm")
                         GridRow {
-                            Text("").gridColumnAlignment(.trailing)
+                            Text("").fixedSize().gridColumnAlignment(.trailing)
                             Toggle("Fiducials on the rails", isOn: $d.fiducials)
                         }
                         numberRow("Tooling holes", $d.toolingHoleDiameter, "mm")
                         GridRow {
-                            Text("Turned half round").gridColumnAlignment(.trailing)
+                            Text("Turned half round").fixedSize().gridColumnAlignment(.trailing)
                             Picker("", selection: $d.rotated) {
                                 Text("None").tag(PanelDescription.Pattern.none)
                                 Text("Every second row").tag(PanelDescription.Pattern.rows)
@@ -87,15 +87,15 @@ struct PCBPanelSheet: View {
                                 Text("Checkerboard").tag(PanelDescription.Pattern.checkerboard)
                             }
                             .labelsHidden()
-                            .frame(width: 180)
+                            .frame(width: 180, alignment: .leading)
                         }
                         GridRow {
-                            Text("Reference suffix").gridColumnAlignment(.trailing)
+                            Text("Reference suffix").fixedSize().gridColumnAlignment(.trailing)
                             TextField("", text: $d.referenceSuffix, prompt: Text("-{n}")).frame(width: 100)
                                 .help("After each part's reference in a copy: {n} the copy's number, {r} its row, {c} its column; empty to keep them")
                         }
                         GridRow {
-                            Text("Second board").gridColumnAlignment(.trailing)
+                            Text("Second board").fixedSize().gridColumnAlignment(.trailing)
                             HStack {
                                 Button(second?.lastPathComponent ?? "Choose…") { chooseSecond() }
                                 if second != nil {
@@ -105,7 +105,7 @@ struct PCBPanelSheet: View {
                                         Text("Checkerboard").tag(PanelDescription.Pattern.checkerboard)
                                     }
                                     .labelsHidden()
-                                    .frame(width: 150)
+                                    .frame(width: 150, alignment: .leading)
                                 }
                             }
                         }
@@ -213,7 +213,7 @@ struct PCBPanelSheet: View {
 
     private func numberRow(_ title: String, _ value: Binding<Double>, _ unit: String) -> some View {
         GridRow {
-            Text(title).gridColumnAlignment(.trailing)
+            Text(title).fixedSize().gridColumnAlignment(.trailing)
             HStack(spacing: 4) {
                 TextField("", value: value, format: .number.precision(.fractionLength(0...4))).frame(width: 80)
                 Text(unit).foregroundStyle(.secondary)
@@ -223,7 +223,7 @@ struct PCBPanelSheet: View {
 
     private func countRow(_ title: String, _ value: Binding<Int>) -> some View {
         GridRow {
-            Text(title).gridColumnAlignment(.trailing)
+            Text(title).fixedSize().gridColumnAlignment(.trailing)
             TextField("", value: value, format: .number).frame(width: 80)
         }
     }

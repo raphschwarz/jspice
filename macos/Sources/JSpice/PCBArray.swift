@@ -117,7 +117,7 @@ struct PCBArraySheet: View {
                     numberRow("Center position Y", $centreY, "mm")
                     countRow("Item count", $count)
                     GridRow {
-                        Text("Angle between items").gridColumnAlignment(.trailing)
+                        Text("Angle between items").fixedSize().gridColumnAlignment(.trailing)
                         HStack(spacing: 4) {
                             TextField("", value: $angle, format: .number.precision(.fractionLength(0...4))).frame(width: 80)
                                 .disabled(fullCircle)
@@ -127,16 +127,16 @@ struct PCBArraySheet: View {
                     }
                     numberRow("First item angle", $angleOffset, "°")
                     GridRow {
-                        Text("Direction").gridColumnAlignment(.trailing)
+                        Text("Direction").fixedSize().gridColumnAlignment(.trailing)
                         Picker("", selection: $clockwise) {
                             Text("Clockwise").tag(true)
                             Text("Counterclockwise").tag(false)
                         }
                         .labelsHidden()
-                        .frame(width: 180)
+                        .frame(width: 180, alignment: .leading)
                     }
                     GridRow {
-                        Text("").gridColumnAlignment(.trailing)
+                        Text("").fixedSize().gridColumnAlignment(.trailing)
                         Toggle("Rotate items", isOn: $rotateItems)
                     }
                 } else {
@@ -148,7 +148,7 @@ struct PCBArraySheet: View {
                     numberRow("Vertical offset", $offsetY, "mm")
                     countRow("Stagger", $stagger)
                     GridRow {
-                        Text("Stagger by").gridColumnAlignment(.trailing)
+                        Text("Stagger by").fixedSize().gridColumnAlignment(.trailing)
                         Picker("", selection: $staggerRows) {
                             Text("Rows").tag(true)
                             Text("Columns").tag(false)
@@ -158,13 +158,13 @@ struct PCBArraySheet: View {
                         .frame(width: 180)
                     }
                     GridRow {
-                        Text("Position").gridColumnAlignment(.trailing)
+                        Text("Position").fixedSize().gridColumnAlignment(.trailing)
                         Picker("", selection: $centred) {
                             Text("Source items remain in place").tag(false)
                             Text("Centre on source items").tag(true)
                         }
                         .labelsHidden()
-                        .frame(width: 240)
+                        .frame(width: 240, alignment: .leading)
                     }
                 }
             }
@@ -205,7 +205,7 @@ struct PCBArraySheet: View {
 
     private func numberRow(_ title: String, _ value: Binding<Double>, _ unit: String) -> some View {
         GridRow {
-            Text(title).gridColumnAlignment(.trailing)
+            Text(title).fixedSize().gridColumnAlignment(.trailing)
             HStack(spacing: 4) {
                 TextField("", value: value, format: .number.precision(.fractionLength(0...4))).frame(width: 80)
                 Text(unit).foregroundStyle(.secondary)
@@ -215,7 +215,7 @@ struct PCBArraySheet: View {
 
     private func countRow(_ title: String, _ value: Binding<Int>) -> some View {
         GridRow {
-            Text(title).gridColumnAlignment(.trailing)
+            Text(title).fixedSize().gridColumnAlignment(.trailing)
             TextField("", value: value, format: .number).frame(width: 80)
         }
     }

@@ -78,7 +78,7 @@ struct PCBImpedanceSheet: View {
             } else {
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                     GridRow {
-                        Text("Tracks").gridColumnAlignment(.trailing)
+                        Text("Tracks").fixedSize().gridColumnAlignment(.trailing)
                         Picker("", selection: $differential) {
                             Text("Single track").tag(false)
                             Text("Differential pair").tag(true)
@@ -88,15 +88,15 @@ struct PCBImpedanceSheet: View {
                         .frame(width: 260)
                     }
                     GridRow {
-                        Text("Layer").gridColumnAlignment(.trailing)
+                        Text("Layer").fixedSize().gridColumnAlignment(.trailing)
                         Picker("", selection: $layer) {
                             ForEach(copperLayers, id: \.self) { Text(PCBNames.layer($0)).tag($0) }
                         }
                         .labelsHidden()
-                        .frame(width: 160)
+                        .frame(width: 160, alignment: .leading)
                     }
                     GridRow {
-                        Text("Structure").gridColumnAlignment(.trailing)
+                        Text("Structure").fixedSize().gridColumnAlignment(.trailing)
                         Text(structure).foregroundStyle(.secondary)
                     }
                     if !(microstrip && layer == "F.Cu") {
@@ -121,13 +121,13 @@ struct PCBImpedanceSheet: View {
                     }
                     if differential {
                         GridRow {
-                            Text("Work out").gridColumnAlignment(.trailing)
+                            Text("Work out").fixedSize().gridColumnAlignment(.trailing)
                             Picker("", selection: $solveGap) {
                                 Text("The width, at this gap").tag(false)
                                 Text("The gap, at this width").tag(true)
                             }
                             .labelsHidden()
-                            .frame(width: 220)
+                            .frame(width: 220, alignment: .leading)
                         }
                         GridRow {
                             Text(solveGap ? "Width" : "Gap")
@@ -177,11 +177,11 @@ struct PCBImpedanceSheet: View {
         let at = layers.firstIndex(of: layer) ?? 0
         let side = above ? Array(layers[..<at].reversed()) : Array(layers[min(at + 1, layers.count)...])
         return Picker("", selection: selection) {
-            Text(side.first.map { "\($0) (next to it)" } ?? "None").tag("")
-            ForEach(side.dropFirst(), id: \.self) { Text($0).tag($0) }
+            Text(side.first.map { "\(PCBNames.layer($0)) (next to it)" } ?? "None").tag("")
+            ForEach(side.dropFirst(), id: \.self) { Text(PCBNames.layer($0)).tag($0) }
         }
         .labelsHidden()
-        .frame(width: 180)
+        .frame(width: 180, alignment: .leading)
     }
 
     /// What was read from the board's stackup for the layer

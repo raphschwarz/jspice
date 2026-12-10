@@ -197,7 +197,7 @@ private struct PCBLengthField: View {
 
     var body: some View {
         GridRow {
-            Text(title).gridColumnAlignment(.trailing)
+            Text(title).fixedSize().gridColumnAlignment(.trailing)
             HStack(spacing: 4) {
                 TextField("", value: $value, format: .number.precision(.fractionLength(0...4))).frame(width: 80)
                 Text(unit).foregroundStyle(.secondary)
@@ -211,15 +211,34 @@ private struct PCBOptionalLengthField: View {
     let title: String
     @Binding var value: Double?
     var unit = "mm"
+    /// What the empty field reads
+    var placeholder = ""
 
     var body: some View {
         GridRow {
-            Text(title).gridColumnAlignment(.trailing)
+            Text(title).fixedSize().gridColumnAlignment(.trailing)
             HStack(spacing: 4) {
-                TextField("", value: $value, format: .number.precision(.fractionLength(0...4))).frame(width: 80)
+                TextField(placeholder, value: $value, format: .number.precision(.fractionLength(0...4))).frame(width: 80)
                 Text(unit).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// A properties sheet's pages, chosen above them as Create Array's are: what is set every day on the first, what is
+/// seldom touched (clearances, thermal reliefs) on the next
+private struct PCBSheetPages: View {
+    let titles: [String]
+    @Binding var selection: Int
+
+    var body: some View {
+        Picker("", selection: $selection) {
+            ForEach(titles.indices, id: \.self) { Text(titles[$0]).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -260,25 +279,25 @@ struct PCBZonePropertiesSheet: View {
             HStack(alignment: .top, spacing: 24) {
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                     GridRow {
-                        Text("Name").gridColumnAlignment(.trailing)
+                        Text("Name").fixedSize().gridColumnAlignment(.trailing)
                         TextField("", text: $p.name).frame(width: 160)
                     }
                     if !p.isRuleArea {
                         GridRow {
-                            Text("Net").gridColumnAlignment(.trailing)
+                            Text("Net").fixedSize().gridColumnAlignment(.trailing)
                             Picker("", selection: $p.net) {
                                 Text("No Net").tag(String?.none)
                                 ForEach(editing.nets, id: \.self) { Text($0).tag(String?.some($0)) }
                             }
-                            .labelsHidden().frame(width: 160)
+                            .labelsHidden().frame(width: 160, alignment: .leading)
                         }
                         GridRow {
-                            Text("Priority").gridColumnAlignment(.trailing)
+                            Text("Priority").fixedSize().gridColumnAlignment(.trailing)
                             Stepper(value: $p.priority, in: 0...1000) { Text("\(p.priority)") }
                         }
                     }
                     GridRow {
-                        Text("Layers").gridColumnAlignment(.trailing)
+                        Text("Layers").fixedSize().gridColumnAlignment(.trailing)
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(editing.layers, id: \.self) { layer in
                                 Toggle(PCBEditBar.title(layer), isOn: Binding(
@@ -288,7 +307,7 @@ struct PCBZonePropertiesSheet: View {
                         }
                     }
                     GridRow {
-                        Text("").gridColumnAlignment(.trailing)
+                        Text("").fixedSize().gridColumnAlignment(.trailing)
                         Toggle("Locked", isOn: $p.locked)
                     }
                 }
@@ -311,7 +330,7 @@ struct PCBZonePropertiesSheet: View {
             PCBLengthField(title: "Clearance", value: $p.clearance)
             PCBLengthField(title: "Minimum width", value: $p.minWidth)
             GridRow {
-                Text("Pad connections").gridColumnAlignment(.trailing)
+                Text("Pad connections").fixedSize().gridColumnAlignment(.trailing)
                 Picker("", selection: $p.padConnection) {
                     ForEach(zoneConnectionTitles, id: \.0) { Text($0.1).tag($0.0) }
                 }
@@ -320,7 +339,7 @@ struct PCBZonePropertiesSheet: View {
             PCBLengthField(title: "Thermal relief gap", value: $p.thermalGap)
             PCBLengthField(title: "Thermal spoke width", value: $p.spokeWidth)
             GridRow {
-                Text("Fill").gridColumnAlignment(.trailing)
+                Text("Fill").fixedSize().gridColumnAlignment(.trailing)
                 Picker("", selection: $p.hatched) {
                     Text("Solid").tag(false)
                     Text("Hatched").tag(true)
@@ -332,7 +351,7 @@ struct PCBZonePropertiesSheet: View {
                 PCBLengthField(title: "Hatch gap", value: $p.hatchGap)
                 PCBLengthField(title: "Hatch orientation", value: $p.hatchOrientation, unit: "°")
                 GridRow {
-                    Text("Smoothing effort").gridColumnAlignment(.trailing)
+                    Text("Smoothing effort").fixedSize().gridColumnAlignment(.trailing)
                     Picker("", selection: $p.hatchSmoothingLevel) {
                         ForEach(0..<4) { Text("\($0)").tag($0) }
                     }
@@ -342,7 +361,7 @@ struct PCBZonePropertiesSheet: View {
                 PCBLengthField(title: "Remove holes smaller than", value: $p.hatchHoleMinArea, unit: "of a hole")
             }
             GridRow {
-                Text("Remove islands").gridColumnAlignment(.trailing)
+                Text("Remove islands").fixedSize().gridColumnAlignment(.trailing)
                 Picker("", selection: $p.islandRemoval) {
                     Text("Always").tag(ZoneProperties.IslandRemoval.always)
                     Text("Never").tag(ZoneProperties.IslandRemoval.never)
@@ -354,7 +373,7 @@ struct PCBZonePropertiesSheet: View {
                 PCBLengthField(title: "Minimum island area", value: $p.minIslandArea, unit: "mm²")
             }
             GridRow {
-                Text("Corner smoothing").gridColumnAlignment(.trailing)
+                Text("Corner smoothing").fixedSize().gridColumnAlignment(.trailing)
                 Picker("", selection: $p.smoothing) {
                     Text("None").tag(ZoneProperties.Smoothing.none)
                     Text("Chamfer").tag(ZoneProperties.Smoothing.chamfer)
@@ -372,7 +391,7 @@ struct PCBZonePropertiesSheet: View {
     private var ruleArea: some View {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
             GridRow {
-                Text("Keep out").gridColumnAlignment(.trailing)
+                Text("Keep out").fixedSize().gridColumnAlignment(.trailing)
                 VStack(alignment: .leading, spacing: 2) {
                     Toggle("Tracks", isOn: $p.keepout.tracks)
                     Toggle("Vias", isOn: $p.keepout.vias)
@@ -382,12 +401,12 @@ struct PCBZonePropertiesSheet: View {
                 }
             }
             GridRow {
-                Text("Placement").gridColumnAlignment(.trailing)
+                Text("Placement").fixedSize().gridColumnAlignment(.trailing)
                 Toggle("Place footprints of", isOn: $p.placementEnabled)
             }
             if p.placementEnabled {
                 GridRow {
-                    Text("").gridColumnAlignment(.trailing)
+                    Text("").fixedSize().gridColumnAlignment(.trailing)
                     Picker("", selection: $p.placementSource) {
                         Text("Sheet").tag(ZoneProperties.PlacementSource.sheetname)
                         Text("Component class").tag(ZoneProperties.PlacementSource.componentClass)
@@ -396,7 +415,7 @@ struct PCBZonePropertiesSheet: View {
                     .labelsHidden().fixedSize()
                 }
                 GridRow {
-                    Text("").gridColumnAlignment(.trailing)
+                    Text("").fixedSize().gridColumnAlignment(.trailing)
                     TextField("", text: $p.placementSourceName).frame(width: 160)
                 }
             }
@@ -406,7 +425,7 @@ struct PCBZonePropertiesSheet: View {
 
     @ViewBuilder private var outlineDisplay: some View {
         GridRow {
-            Text("Outline display").gridColumnAlignment(.trailing)
+            Text("Outline display").fixedSize().gridColumnAlignment(.trailing)
             Picker("", selection: $p.borderStyle) {
                 Text("Line").tag(ZoneProperties.BorderStyle.none)
                 Text("Hatched").tag(ZoneProperties.BorderStyle.edge)
@@ -435,75 +454,19 @@ struct PCBFootprintPropertiesSheet: View {
     /// The fields KiCad keeps on every footprint, which cannot be renamed or deleted
     private static let mandatory: Set<String> = ["Reference", "Value", "Datasheet", "Description", "Footprint"]
 
+    /// The page shown: the fields and the footprint's place (0), or its clearances (1)
+    @State private var page = 0
+    /// The field whose text's size, pen, place and angle are shown
+    @State private var styled: Int?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Footprint Properties").font(.headline)
-            fields
-            HStack {
-                Button("Add Field") {
-                    Task { if let f = await editing.newFootprintField(uuid, row: p.fields.count) { p.fields.append(f) } }
-                }
-                Spacer()
+            PCBSheetPages(titles: ["General", "Clearances"], selection: $page)
+            Group {
+                if page == 0 { general } else { clearances }
             }
-            HStack(alignment: .top, spacing: 24) {
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                    PCBLengthField(title: "Position X", value: $p.position.x)
-                    PCBLengthField(title: "Position Y", value: $p.position.y)
-                    PCBLengthField(title: "Orientation", value: $p.orientation, unit: "°")
-                    GridRow {
-                        Text("Side").gridColumnAlignment(.trailing)
-                        Picker("", selection: $p.onBack) {
-                            Text("Front").tag(false)
-                            Text("Back").tag(true)
-                        }
-                        .labelsHidden().fixedSize()
-                    }
-                    GridRow {
-                        Text("").gridColumnAlignment(.trailing)
-                        Toggle("Locked", isOn: $p.locked)
-                    }
-                }
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                    GridRow {
-                        Text("Component type").gridColumnAlignment(.trailing)
-                        Picker("", selection: $p.mounting) {
-                            Text("Through hole").tag(FootprintProperties.Mounting.throughHole)
-                            Text("SMD").tag(FootprintProperties.Mounting.smd)
-                            Text("Unspecified").tag(FootprintProperties.Mounting.unspecified)
-                        }
-                        .labelsHidden().fixedSize()
-                    }
-                    GridRow {
-                        Text("").gridColumnAlignment(.trailing)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Toggle("Not in schematic", isOn: $p.boardOnly)
-                            Toggle("Exclude from position files", isOn: $p.excludeFromPositionFiles)
-                            Toggle("Exclude from bill of materials", isOn: $p.excludeFromBOM)
-                            Toggle("Do not populate", isOn: $p.doNotPopulate)
-                            Toggle("Allow bridged solder mask apertures", isOn: $p.allowSolderMaskBridges)
-                        }
-                    }
-                }
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                    PCBOptionalLengthField(title: "Pad clearance", value: $p.clearance)
-                    PCBOptionalLengthField(title: "Solder mask margin", value: $p.solderMaskMargin)
-                    PCBOptionalLengthField(title: "Solder paste margin", value: $p.solderPasteMargin)
-                    PCBOptionalLengthField(title: "Solder paste ratio", value: Binding(
-                        get: { p.solderPasteRatio.map { $0 * 100 } }, set: { p.solderPasteRatio = $0.map { $0 / 100 } }), unit: "%")
-                    GridRow {
-                        Text("Zone connection").gridColumnAlignment(.trailing)
-                        Picker("", selection: $p.zoneConnection) {
-                            Text("From the board's rules").tag(ZoneConnection.inherited)
-                            Text("Solid").tag(ZoneConnection.full)
-                            Text("Thermal reliefs").tag(ZoneConnection.thermal)
-                            Text("None").tag(ZoneConnection.none)
-                        }
-                        .labelsHidden().fixedSize()
-                    }
-                }
-            }
-            Text("Empty clearances and margins are the pads' own, or the board's rules'.")
-                .font(.caption).foregroundStyle(.secondary)
+            .frame(minHeight: 400, alignment: .top)
             PCBSheetButtons(editing: editing, problem: problem) {
                 let p = p
                 Task {
@@ -513,44 +476,146 @@ struct PCBFootprintPropertiesSheet: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 900)
+        .frame(width: 720)
     }
 
+    /// The fields, then where the footprint is and what it is
+    private var general: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            fields
+            Button("Add Field") {
+                Task { if let f = await editing.newFootprintField(uuid, row: p.fields.count) { p.fields.append(f) } }
+            }
+            Divider()
+            HStack(alignment: .top, spacing: 40) {
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                    PCBLengthField(title: "Position X", value: $p.position.x)
+                    PCBLengthField(title: "Position Y", value: $p.position.y)
+                    PCBLengthField(title: "Orientation", value: $p.orientation, unit: "°")
+                    GridRow {
+                        Text("Side").fixedSize().gridColumnAlignment(.trailing)
+                        Picker("", selection: $p.onBack) {
+                            Text("Top").tag(false)
+                            Text("Bottom").tag(true)
+                        }
+                        .labelsHidden().fixedSize()
+                    }
+                    GridRow {
+                        Text("").fixedSize().gridColumnAlignment(.trailing)
+                        Toggle("Locked", isOn: $p.locked)
+                    }
+                }
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Component type").fixedSize().gridColumnAlignment(.trailing)
+                        Picker("", selection: $p.mounting) {
+                            Text("Through hole").tag(FootprintProperties.Mounting.throughHole)
+                            Text("SMD").tag(FootprintProperties.Mounting.smd)
+                            Text("Unspecified").tag(FootprintProperties.Mounting.unspecified)
+                        }
+                        .labelsHidden().fixedSize()
+                    }
+                    GridRow {
+                        Text("").fixedSize().gridColumnAlignment(.trailing)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Toggle("Not in schematic", isOn: $p.boardOnly)
+                            Toggle("Exclude from position files", isOn: $p.excludeFromPositionFiles)
+                            Toggle("Exclude from bill of materials", isOn: $p.excludeFromBOM)
+                            Toggle("Do not populate", isOn: $p.doNotPopulate)
+                            Toggle("Allow bridged solder mask apertures", isOn: $p.allowSolderMaskBridges)
+                        }
+                        .fixedSize()
+                    }
+                }
+            }
+        }
+    }
+
+    /// The footprint's own clearances and margins, in place of the board's rules'
+    private var clearances: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                PCBOptionalLengthField(title: "Pad clearance", value: $p.clearance)
+                PCBOptionalLengthField(title: "Solder mask margin", value: $p.solderMaskMargin)
+                PCBOptionalLengthField(title: "Solder paste margin", value: $p.solderPasteMargin)
+                PCBOptionalLengthField(title: "Solder paste ratio", value: Binding(
+                    get: { p.solderPasteRatio.map { $0 * 100 } }, set: { p.solderPasteRatio = $0.map { $0 / 100 } }), unit: "%")
+                GridRow {
+                    Text("Zone connection").fixedSize().gridColumnAlignment(.trailing)
+                    Picker("", selection: $p.zoneConnection) {
+                        Text("From the board's rules").tag(ZoneConnection.inherited)
+                        Text("Solid").tag(ZoneConnection.full)
+                        Text("Thermal reliefs").tag(ZoneConnection.thermal)
+                        Text("None").tag(ZoneConnection.none)
+                    }
+                    .labelsHidden().fixedSize()
+                }
+            }
+            Text("Empty clearances and margins are the pads' own, or the board's rules'.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    /// The fields: each one's name, its text, whether it is shown and on which layer; its text's size, pen, place and
+    /// angle are a click away, under the row's text-style button
     private var fields: some View {
-        ScrollView {
+        let heads = ["Name", "Text", "Shown", "Layer", "", ""]
+        return ScrollView {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                 GridRow {
-                    ForEach(["Name", "Text", "Shown", "Width", "Height", "Pen", "Italic", "Layer", "X", "Y", "Angle", "Upright", "Knockout", ""], id: \.self) {
-                        Text($0).foregroundStyle(.secondary)
-                    }
+                    ForEach(heads.indices, id: \.self) { Text(heads[$0]).font(.callout).foregroundStyle(.secondary).fixedSize() }
                 }
                 ForEach(p.fields.indices, id: \.self) { i in
                     GridRow {
-                        TextField("", text: $p.fields[i].name).frame(width: 90)
+                        TextField("", text: $p.fields[i].name).frame(width: 140)
                             .disabled(Self.mandatory.contains(p.fields[i].name) && p.fields[i].uuid != nil)
-                        TextField("", text: $p.fields[i].text).frame(width: 140)
+                        TextField("", text: $p.fields[i].text).frame(minWidth: 200)
                         Toggle("", isOn: $p.fields[i].visible).labelsHidden()
-                        TextField("", value: $p.fields[i].width, format: .number.precision(.fractionLength(0...4))).frame(width: 56)
-                        TextField("", value: $p.fields[i].height, format: .number.precision(.fractionLength(0...4))).frame(width: 56)
-                        TextField("auto", value: $p.fields[i].thickness, format: .number.precision(.fractionLength(0...4))).frame(width: 56)
-                        Toggle("", isOn: $p.fields[i].italic).labelsHidden()
                         Picker("", selection: $p.fields[i].layer) {
                             ForEach(Array(Set(fieldLayers + [p.fields[i].layer])).sorted(), id: \.self) { Text(PCBNames.layer($0)).tag($0) }
                         }
-                        .labelsHidden().frame(width: 100)
-                        TextField("", value: $p.fields[i].offset.x, format: .number.precision(.fractionLength(0...4))).frame(width: 64)
-                        TextField("", value: $p.fields[i].offset.y, format: .number.precision(.fractionLength(0...4))).frame(width: 64)
-                        TextField("", value: $p.fields[i].angle, format: .number.precision(.fractionLength(0...2))).frame(width: 52)
-                        Toggle("", isOn: $p.fields[i].keepUpright).labelsHidden()
-                        Toggle("", isOn: $p.fields[i].knockout).labelsHidden()
-                        Button { p.fields.remove(at: i) } label: { Image(systemName: "minus.circle") }
+                        .labelsHidden().frame(width: 190, alignment: .leading)
+                        Button { styled = i } label: { Image(systemName: "textformat.size") }
                             .buttonStyle(.borderless)
+                            .help("The text's size, pen, place and angle")
+                            .popover(isPresented: Binding(get: { styled == i }, set: { if !$0 { styled = nil } }), arrowEdge: .bottom) {
+                                textStyle(i)
+                            }
+                        Button {
+                            styled = nil
+                            p.fields.remove(at: i)
+                        } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless)
+                            .help("Remove the field")
                             .disabled(Self.mandatory.contains(p.fields[i].name) && p.fields[i].uuid != nil)
                     }
                 }
             }
         }
-        .frame(minHeight: 120, maxHeight: 220)
+        .frame(minHeight: 120, maxHeight: 190)
+    }
+
+    /// A field's text: its size and pen, where it is from the footprint, and how it is turned
+    @ViewBuilder private func textStyle(_ i: Int) -> some View {
+        if p.fields.indices.contains(i) {
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                PCBLengthField(title: "Width", value: $p.fields[i].width)
+                PCBLengthField(title: "Height", value: $p.fields[i].height)
+                PCBOptionalLengthField(title: "Pen", value: $p.fields[i].thickness, placeholder: "auto")
+                PCBLengthField(title: "Offset X", value: $p.fields[i].offset.x)
+                PCBLengthField(title: "Offset Y", value: $p.fields[i].offset.y)
+                PCBLengthField(title: "Angle", value: $p.fields[i].angle, unit: "°")
+                GridRow {
+                    Text("").fixedSize().gridColumnAlignment(.trailing)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Italic", isOn: $p.fields[i].italic)
+                        Toggle("Keep upright", isOn: $p.fields[i].keepUpright)
+                        Toggle("Knockout", isOn: $p.fields[i].knockout)
+                    }
+                }
+            }
+            .padding(16)
+        }
     }
 }
 
@@ -568,7 +633,7 @@ struct PCBPadPropertiesSheet: View {
     private static let shapes: [(PadProperties.Shape, String)] = [(.circle, "Circular"), (.oval, "Oval"), (.rect, "Rectangular"),
                                                                    (.trapezoid, "Trapezoidal"), (.roundrect, "Rounded rectangle"),
                                                                    (.chamferedRect, "Chamfered rectangle"),
-                                                                   (.chamferedRoundRect, "Chamfered with other corners rounded"),
+                                                                   (.chamferedRoundRect, "Chamfered, other corners rounded"),
                                                                    (.customCircle, "Custom (circular base)"), (.customRect, "Custom (rectangular base)")]
     private static let properties: [(String?, String)] = [(nil, "None"), ("pad_prop_bga", "BGA pad"), ("pad_prop_fiducial_glob", "Fiducial, global to board"),
                                                           ("pad_prop_fiducial_loc", "Fiducial, local to footprint"), ("pad_prop_testpoint", "Test point pad"),
@@ -586,154 +651,28 @@ struct PCBPadPropertiesSheet: View {
     private var copperChoices: [(PadProperties.CopperLayers, String)] {
         switch p.type {
         case .throughHole:
-            return [(.all, "All copper layers"), (.outerAndConnected, "Front, back and connected layers"),
+            return [(.all, "All copper layers"), (.outerAndConnected, "Top, bottom and connected layers"),
                     (.connectedOnly, "Connected layers only"), (.none, "None")]
         case .npth:
-            return [(.frontAndBack, "Front and back layers"), (.front, "Front layer"), (.back, "Back layer"), (.none, "None")]
+            return [(.frontAndBack, "Top and bottom layers"), (.front, "Top layer"), (.back, "Bottom layer"), (.none, "None")]
         case .smd, .connector:
-            return [(.front, "Front layer"), (.back, "Back layer")]
+            return [(.front, "Top layer"), (.back, "Bottom layer")]
         case .aperture:
             return [(.none, "None")]
         }
     }
 
+    /// The page shown: the pad, its hole and its layers (0), or its clearances and thermal reliefs (1)
+    @State private var page = 0
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Pad Properties").font(.headline)
-            HStack(alignment: .top, spacing: 24) {
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                    GridRow {
-                        Text("Pad type").gridColumnAlignment(.trailing)
-                        Picker("", selection: $p.type) {
-                            ForEach(Self.types, id: \.0) { Text($0.1).tag($0.0) }
-                        }
-                        .labelsHidden().fixedSize()
-                        .onChange(of: p.type) { _, _ in
-                            if !copperChoices.contains(where: { $0.0 == p.copperLayers }) { p.copperLayers = copperChoices[0].0 }
-                            // (a type with no connection, its number and net cleared, as onPadTypeSelected clears them)
-                            if !connects { (p.number, p.net) = ("", nil) }
-                        }
-                    }
-                    GridRow {
-                        Text("Pad number").gridColumnAlignment(.trailing)
-                        TextField("", text: $p.number).frame(width: 100).disabled(!connects)
-                    }
-                    GridRow {
-                        Text("Net").gridColumnAlignment(.trailing)
-                        Picker("", selection: $p.net) {
-                            Text("No Net").tag(String?.none)
-                            ForEach(editing.nets, id: \.self) { Text($0).tag(String?.some($0)) }
-                        }
-                        .labelsHidden().frame(width: 160).disabled(!connects)
-                    }
-                    GridRow {
-                        Text("Shape").gridColumnAlignment(.trailing)
-                        Picker("", selection: $p.shape) {
-                            ForEach(Self.shapes, id: \.0) { Text($0.1).tag($0.0) }
-                        }
-                        .labelsHidden().fixedSize()
-                    }
-                    PCBLengthField(title: "Position X", value: $p.position.x)
-                    PCBLengthField(title: "Position Y", value: $p.position.y)
-                    PCBLengthField(title: "Size X", value: $p.size.x)
-                    PCBLengthField(title: "Size Y", value: $p.size.y)
-                    PCBLengthField(title: "Orientation", value: $p.orientation, unit: "°")
-                    if p.shape == .trapezoid {
-                        PCBLengthField(title: "Trapezoid delta", value: $p.trapezoidDelta)
-                        GridRow {
-                            Text("").gridColumnAlignment(.trailing)
-                            Picker("", selection: $p.trapezoidAlongY) {
-                                Text("Along X").tag(false)
-                                Text("Along Y").tag(true)
-                            }
-                            .labelsHidden().fixedSize()
-                        }
-                    }
-                    if [.roundrect, .chamferedRoundRect].contains(p.shape) {
-                        PCBLengthField(title: "Corner size", value: Binding(get: { p.cornerRatio * 100 }, set: { p.cornerRatio = $0 / 100 }), unit: "%")
-                    }
-                    if [.chamferedRect, .chamferedRoundRect].contains(p.shape) {
-                        PCBLengthField(title: "Chamfer size", value: Binding(get: { p.chamferRatio * 100 }, set: { p.chamferRatio = $0 / 100 }), unit: "%")
-                        GridRow {
-                            Text("Chamfered").gridColumnAlignment(.trailing)
-                            HStack {
-                                ForEach(Self.corners, id: \.0) { corner, title in
-                                    Toggle(title, isOn: Binding(get: { p.chamferedCorners.contains(corner) },
-                                                                set: { if $0 { p.chamferedCorners.insert(corner) } else { p.chamferedCorners.remove(corner) } }))
-                                }
-                            }
-                        }
-                    }
-                }
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                    if p.type == .throughHole || p.type == .npth {
-                        GridRow {
-                            Text("Hole").gridColumnAlignment(.trailing)
-                            Picker("", selection: $p.oblongHole) {
-                                Text("Circular").tag(false)
-                                Text("Oval").tag(true)
-                            }
-                            .labelsHidden().fixedSize()
-                        }
-                        PCBLengthField(title: p.oblongHole ? "Hole size X" : "Hole diameter", value: $p.drill.x)
-                        if p.oblongHole { PCBLengthField(title: "Hole size Y", value: $p.drill.y) }
-                    }
-                    GridRow {
-                        Text("Offset").gridColumnAlignment(.trailing)
-                        Toggle("Shape offset from hole", isOn: Binding(get: { p.offset != nil },
-                                                                       set: { p.offset = $0 ? (p.offset ?? .zero) : nil }))
-                    }
-                    if p.offset != nil {
-                        PCBLengthField(title: "Offset X", value: Binding(get: { p.offset?.x ?? 0 }, set: { p.offset?.x = $0 }))
-                        PCBLengthField(title: "Offset Y", value: Binding(get: { p.offset?.y ?? 0 }, set: { p.offset?.y = $0 }))
-                    }
-                    GridRow {
-                        Text("Copper layers").gridColumnAlignment(.trailing)
-                        Picker("", selection: $p.copperLayers) {
-                            ForEach(copperChoices, id: \.0) { Text($0.1).tag($0.0) }
-                        }
-                        .labelsHidden().fixedSize()
-                    }
-                    GridRow {
-                        Text("Technical layers").gridColumnAlignment(.trailing)
-                        LazyVGrid(columns: [GridItem(.fixed(110)), GridItem(.fixed(110))], alignment: .leading, spacing: 2) {
-                            ForEach(PadProperties.technicalLayerNames, id: \.self) { layer in
-                                Toggle(layer, isOn: Binding(get: { p.technicalLayers.contains(layer) },
-                                                            set: { if $0 { p.technicalLayers.insert(layer) } else { p.technicalLayers.remove(layer) } }))
-                            }
-                        }
-                    }
-                    GridRow {
-                        Text("Fabrication property").gridColumnAlignment(.trailing)
-                        Picker("", selection: $p.fabricationProperty) {
-                            ForEach(Self.properties, id: \.1) { Text($0.1).tag($0.0) }
-                        }
-                        .labelsHidden().fixedSize()
-                    }
-                }
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                    PCBOptionalLengthField(title: "Pad clearance", value: $p.clearance)
-                    PCBOptionalLengthField(title: "Solder mask margin", value: $p.solderMaskMargin)
-                    PCBOptionalLengthField(title: "Solder paste margin", value: $p.solderPasteMargin)
-                    PCBOptionalLengthField(title: "Solder paste ratio", value: Binding(
-                        get: { p.solderPasteRatio.map { $0 * 100 } }, set: { p.solderPasteRatio = $0.map { $0 / 100 } }), unit: "%")
-                    GridRow {
-                        Text("Zone connection").gridColumnAlignment(.trailing)
-                        Picker("", selection: $p.zoneConnection) {
-                            Text("From the footprint").tag(ZoneConnection.inherited)
-                            Text("Solid").tag(ZoneConnection.full)
-                            Text("Thermal reliefs").tag(ZoneConnection.thermal)
-                            Text("None").tag(ZoneConnection.none)
-                        }
-                        .labelsHidden().fixedSize()
-                    }
-                    PCBOptionalLengthField(title: "Thermal relief gap", value: $p.thermalGap)
-                    PCBOptionalLengthField(title: "Thermal spoke width", value: $p.thermalSpokeWidth)
-                    PCBLengthField(title: "Thermal spoke angle", value: $p.thermalSpokeAngle, unit: "°")
-                }
+            PCBSheetPages(titles: ["General", "Clearances"], selection: $page)
+            Group {
+                if page == 0 { general } else { clearances }
             }
-            Text("Empty clearances, margins and thermal settings are the footprint's, or the board's rules'.")
-                .font(.caption).foregroundStyle(.secondary)
+            .frame(minHeight: 340, alignment: .top)
             PCBSheetButtons(editing: editing, problem: problem) {
                 let p = p
                 Task {
@@ -743,6 +682,152 @@ struct PCBPadPropertiesSheet: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 1000)
+        .frame(width: 900)
+    }
+
+    /// The pad, and beside it its hole and the layers it is on
+    private var general: some View {
+        HStack(alignment: .top, spacing: 28) {
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                GridRow {
+                    Text("Pad type").fixedSize().gridColumnAlignment(.trailing)
+                    Picker("", selection: $p.type) {
+                        ForEach(Self.types, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                    .labelsHidden().fixedSize()
+                    .onChange(of: p.type) { _, _ in
+                        if !copperChoices.contains(where: { $0.0 == p.copperLayers }) { p.copperLayers = copperChoices[0].0 }
+                        // (a type with no connection, its number and net cleared, as onPadTypeSelected clears them)
+                        if !connects { (p.number, p.net) = ("", nil) }
+                    }
+                }
+                GridRow {
+                    Text("Pad number").fixedSize().gridColumnAlignment(.trailing)
+                    TextField("", text: $p.number).frame(width: 100).disabled(!connects)
+                }
+                GridRow {
+                    Text("Net").fixedSize().gridColumnAlignment(.trailing)
+                    Picker("", selection: $p.net) {
+                        Text("No Net").tag(String?.none)
+                        ForEach(editing.nets, id: \.self) { Text($0).tag(String?.some($0)) }
+                    }
+                    .labelsHidden().frame(width: 160, alignment: .leading).disabled(!connects)
+                }
+                GridRow {
+                    Text("Shape").fixedSize().gridColumnAlignment(.trailing)
+                    Picker("", selection: $p.shape) {
+                        ForEach(Self.shapes, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                    .labelsHidden().frame(width: 220, alignment: .leading)
+                }
+                PCBLengthField(title: "Position X", value: $p.position.x)
+                PCBLengthField(title: "Position Y", value: $p.position.y)
+                PCBLengthField(title: "Size X", value: $p.size.x)
+                PCBLengthField(title: "Size Y", value: $p.size.y)
+                PCBLengthField(title: "Orientation", value: $p.orientation, unit: "°")
+                if p.shape == .trapezoid {
+                    PCBLengthField(title: "Trapezoid delta", value: $p.trapezoidDelta)
+                    GridRow {
+                        Text("").fixedSize().gridColumnAlignment(.trailing)
+                        Picker("", selection: $p.trapezoidAlongY) {
+                            Text("Along X").tag(false)
+                            Text("Along Y").tag(true)
+                        }
+                        .labelsHidden().fixedSize()
+                    }
+                }
+                if [.roundrect, .chamferedRoundRect].contains(p.shape) {
+                    PCBLengthField(title: "Corner size", value: Binding(get: { p.cornerRatio * 100 }, set: { p.cornerRatio = $0 / 100 }), unit: "%")
+                }
+                if [.chamferedRect, .chamferedRoundRect].contains(p.shape) {
+                    PCBLengthField(title: "Chamfer size", value: Binding(get: { p.chamferRatio * 100 }, set: { p.chamferRatio = $0 / 100 }), unit: "%")
+                    GridRow {
+                        Text("Chamfered").fixedSize().gridColumnAlignment(.trailing)
+                        LazyVGrid(columns: [GridItem(.fixed(105), alignment: .leading), GridItem(.fixed(105), alignment: .leading)],
+                                  alignment: .leading, spacing: 2) {
+                            ForEach(Self.corners, id: \.0) { corner, title in
+                                Toggle(title, isOn: Binding(get: { p.chamferedCorners.contains(corner) },
+                                                            set: { if $0 { p.chamferedCorners.insert(corner) } else { p.chamferedCorners.remove(corner) } }))
+                            }
+                        }
+                    }
+                }
+            }
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                if p.type == .throughHole || p.type == .npth {
+                    GridRow {
+                        Text("Hole").fixedSize().gridColumnAlignment(.trailing)
+                        Picker("", selection: $p.oblongHole) {
+                            Text("Circular").tag(false)
+                            Text("Oval").tag(true)
+                        }
+                        .labelsHidden().fixedSize()
+                    }
+                    PCBLengthField(title: p.oblongHole ? "Hole size X" : "Hole diameter", value: $p.drill.x)
+                    if p.oblongHole { PCBLengthField(title: "Hole size Y", value: $p.drill.y) }
+                }
+                GridRow {
+                    Text("Offset").fixedSize().gridColumnAlignment(.trailing)
+                    Toggle("Shape offset from hole", isOn: Binding(get: { p.offset != nil },
+                                                                   set: { p.offset = $0 ? (p.offset ?? .zero) : nil }))
+                }
+                if p.offset != nil {
+                    PCBLengthField(title: "Offset X", value: Binding(get: { p.offset?.x ?? 0 }, set: { p.offset?.x = $0 }))
+                    PCBLengthField(title: "Offset Y", value: Binding(get: { p.offset?.y ?? 0 }, set: { p.offset?.y = $0 }))
+                }
+                GridRow {
+                    Text("Copper layers").fixedSize().gridColumnAlignment(.trailing)
+                    Picker("", selection: $p.copperLayers) {
+                        ForEach(copperChoices, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+                GridRow {
+                    Text("Technical layers").fixedSize().gridColumnAlignment(.trailing)
+                    LazyVGrid(columns: [GridItem(.fixed(170), alignment: .leading), GridItem(.fixed(170), alignment: .leading)],
+                              alignment: .leading, spacing: 2) {
+                        ForEach(PadProperties.technicalLayerNames, id: \.self) { layer in
+                            Toggle(PCBNames.layer(layer), isOn: Binding(get: { p.technicalLayers.contains(layer) },
+                                                        set: { if $0 { p.technicalLayers.insert(layer) } else { p.technicalLayers.remove(layer) } }))
+                        }
+                    }
+                }
+                GridRow {
+                    Text("Fabrication property").fixedSize().gridColumnAlignment(.trailing)
+                    Picker("", selection: $p.fabricationProperty) {
+                        ForEach(Self.properties, id: \.1) { Text($0.1).tag($0.0) }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+            }
+        }
+    }
+
+    /// The pad's own clearances, margins and thermal reliefs, in place of its footprint's
+    private var clearances: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                PCBOptionalLengthField(title: "Pad clearance", value: $p.clearance)
+                PCBOptionalLengthField(title: "Solder mask margin", value: $p.solderMaskMargin)
+                PCBOptionalLengthField(title: "Solder paste margin", value: $p.solderPasteMargin)
+                PCBOptionalLengthField(title: "Solder paste ratio", value: Binding(
+                    get: { p.solderPasteRatio.map { $0 * 100 } }, set: { p.solderPasteRatio = $0.map { $0 / 100 } }), unit: "%")
+                GridRow {
+                    Text("Zone connection").fixedSize().gridColumnAlignment(.trailing)
+                    Picker("", selection: $p.zoneConnection) {
+                        Text("From the footprint").tag(ZoneConnection.inherited)
+                        Text("Solid").tag(ZoneConnection.full)
+                        Text("Thermal reliefs").tag(ZoneConnection.thermal)
+                        Text("None").tag(ZoneConnection.none)
+                    }
+                    .labelsHidden().fixedSize()
+                }
+                PCBOptionalLengthField(title: "Thermal relief gap", value: $p.thermalGap)
+                PCBOptionalLengthField(title: "Thermal spoke width", value: $p.thermalSpokeWidth)
+                PCBLengthField(title: "Thermal spoke angle", value: $p.thermalSpokeAngle, unit: "°")
+            }
+            Text("Empty clearances, margins and thermal settings are the footprint's, or the board's rules'.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
