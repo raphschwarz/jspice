@@ -35,6 +35,8 @@ enum ScreenshotRunner {
         var panel = 0
         /// The hand assembly on, its first value lit
         var assembly = false
+        /// The net inspector open under the board
+        var netInspector = false
     }
 
     enum Routing {
@@ -111,6 +113,7 @@ enum ScreenshotRunner {
         Shot(name: "68-pcb-objects-light", example: nil, dark: false, seconds: 1.5, board: .pcb, pcb: "docs/pcb/blinker", panel: 2),
         Shot(name: "69-pcb-nets-dark", example: nil, dark: true, seconds: 1.5, board: .pcb, pcb: "docs/pcb/blinker", panel: 3),
         Shot(name: "70-pcb-assembly-light", example: nil, dark: false, seconds: 1.5, board: .pcb, pcb: "docs/pcb/blinker", assembly: true),
+        Shot(name: "86-pcb-net-inspector-light", example: nil, dark: false, seconds: 1.5, board: .pcb, pcb: "docs/pcb/blinker", netInspector: true),
     ]
 
     static func run(outputDirectory: String, selfTest: Bool, drawings: Bool = false) {
@@ -262,6 +265,7 @@ enum ScreenshotRunner {
             editor.board = shot.board
             // (the panel beside the board on the tab asked for; the hand assembly on or off)
             UserDefaults.standard.set(shot.panel, forKey: "pcbPanelTab")
+            UserDefaults.standard.set(shot.netInspector, forKey: "pcbNetInspector")
             editor.pcb.assembly.active = shot.assembly
             if let board, let pcb = shot.pcb {
                 // (to route: the board without its tracks and vias)
@@ -296,6 +300,7 @@ enum ScreenshotRunner {
             window.close()
         }
         UserDefaults.standard.removeObject(forKey: "pcbPanelTab")
+        UserDefaults.standard.removeObject(forKey: "pcbNetInspector")
         await dialogs(to: directory)
     }
 
@@ -377,8 +382,14 @@ enum ScreenshotRunner {
         if let (window, editor) = dialogWindow(board: .pcb) {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             let netClass = editor.pcb.netClasses.first ?? KiCadProject.NetClass(name: "Default", trackWidth: 0.2, clearance: 0.2)
-            for (name, dark, view) in [("84-sheet-impedance-dark", true, AnyView(PCBImpedanceSheet(board: editor.pcb, netClass: netClass))),
-                                       ("85-settings-light", false, AnyView(SettingsView()))] {
+            var views = [("84-sheet-impedance-dark", true, AnyView(PCBImpedanceSheet(board: editor.pcb, netClass: netClass))),
+                         ("85-settings-light", false, AnyView(SettingsView()))]
+            // the footprint editor, on the board's first footprint
+            if let footprint = editor.pcb.picture?.footprints.first?.uuid,
+               let model = await editor.pcb.editing.footprintEditor(for: footprint) {
+                views.append(("87-footprint-editor-dark", true, AnyView(PCBFootprintEditorSheet(model: model))))
+            }
+            for (name, dark, view) in views {
                 NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 let own = NSWindow(contentViewController: NSHostingController(rootView: view))
                 own.styleMask = [.titled, .closable]
@@ -389,6 +400,19 @@ enum ScreenshotRunner {
                 InteractionTest.capture(own, to: directory.appendingPathComponent("\(name).png"))
                 own.orderOut(nil)
                 own.close()
+            }
+            // the 3D view, which opens a window of its own
+            NSApp.appearance = NSAppearance(named: .aqua)
+            let before = Set(NSApp.windows.map(\.windowNumber))
+            func opened() -> NSWindow? { NSApp.windows.first { !before.contains($0.windowNumber) && $0.isVisible } }
+            editor.pcb.editing.open3DView(boardFile: nil, title: "blinker")
+            for _ in 0..<16 where opened() == nil { try? await Task.sleep(nanoseconds: 500_000_000) }
+            if let view3D = opened() {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                InteractionTest.capture(view3D, to: directory.appendingPathComponent("88-3d-view-light.png"))
+                view3D.close()
+            } else {
+                print("no 3D view opened")
             }
             window.orderOut(nil)
             window.close()
