@@ -169,15 +169,15 @@ struct PCBArraySheet: View {
                 }
             }
             Picker("", selection: $arrange) {
-                Text("Duplicate selection").tag(false)
-                Text("Arrange selection").tag(true)
+                Text("Make copies of the selection").tag(false)
+                Text("Arrange the selection itself").tag(true)
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
             .help("Copies of the items placed in the array, or the items themselves arranged in it (as many as it has places, in the order they were selected)")
             Picker("", selection: $uniqueReferences) {
-                Text("Keep existing reference designators").tag(false)
-                Text("Assign unique reference designators").tag(true)
+                Text("Keep the parts' references").tag(false)
+                Text("Give the copies new references").tag(true)
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
@@ -189,7 +189,7 @@ struct PCBArraySheet: View {
                 Spacer()
                 Button("Cancel") { editing.editorSheet = nil; dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("OK") {
+                Button(arrange ? "Arrange" : "Create Array") {
                     guard problem == nil else { return NSSound.beep() }
                     let made = options
                     editing.editorSheet = nil

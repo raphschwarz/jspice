@@ -428,6 +428,23 @@ enum ScreenshotRunner {
                 own.orderOut(nil)
                 own.close()
             }
+            // the Board tab whole, its sections that are put away opened: in a window without a frame, which may be
+            // taller than the screen
+            let defaults = UserDefaults.standard
+            let sections = ["pcbPanelNetClasses", "pcbPanelSetup"]
+            let kept = sections.map { defaults.object(forKey: $0) }
+            for key in sections { defaults.set(true, forKey: key) }
+            NSApp.appearance = NSAppearance(named: .aqua)
+            let tab = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 1500), styleMask: [.borderless], backing: .buffered, defer: false)
+            tab.isReleasedWhenClosed = false
+            tab.contentViewController = NSHostingController(rootView: PCBSidePanel(editor: editor, board: editor.pcb).frame(width: 320, height: 1500))
+            if let screen = NSScreen.main { tab.setFrameTopLeftPoint(NSPoint(x: screen.visibleFrame.minX, y: screen.visibleFrame.maxY)) }
+            tab.orderFront(nil)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            InteractionTest.capture(tab, to: directory.appendingPathComponent("92-pcb-board-tab-whole-light.png"))
+            tab.orderOut(nil)
+            tab.close()
+            for (key, value) in zip(sections, kept) { defaults.set(value, forKey: key) }
             // the 3D view, which opens a window of its own
             NSApp.appearance = NSAppearance(named: .aqua)
             let before = Set(NSApp.windows.map(\.windowNumber))

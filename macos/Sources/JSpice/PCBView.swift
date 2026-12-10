@@ -1430,35 +1430,47 @@ struct PCBNetClassRow: View {
     }
 }
 
-/// The board's setup as KiCad's Board Setup has it, edited where it is shown: its copper layer count (Physical
-/// Stackup: the stackup brought to the new layers as KiCad brings it, the items on the layers removed taken away once
-/// the user says so) and the project's pre-defined track widths and via sizes (Pre-defined Sizes), which the routing
-/// tool's width menu offers
-struct PCBBoardSetupSection: View {
+/// The board's copper layer count, changed where the board's size is (KiCad's Board Setup, Physical Stackup: the
+/// stackup brought to the new layers as KiCad brings it, the items on the layers removed taken away once the user
+/// says so)
+struct PCBCopperLayersRow: View {
     @ObservedObject var board: BoardController
     @ObservedObject var editing: PCBEditing
     let copperLayers: Int
+
+    var body: some View {
+        Picker("Copper layers", selection: Binding(get: { copperLayers },
+                                                   set: { n in if n != copperLayers { editing.requestCopperLayers(n) } })) {
+            ForEach(BoardEditing.copperLayerCounts, id: \.self) { Text("\($0)").tag($0) }
+        }
+        .help("The number of copper layers: the stackup follows (the board as thick as it was, 0.1 mm prepregs), and the tracks, vias and drawings on layers taken away are deleted")
+        .disabled(editing.isRouting || board.busy != nil)
+        .alert("Delete the items on the layers removed?", isPresented: Binding(
+            get: { editing.copperLayersToConfirm != nil },
+            set: { if !$0 { editing.copperLayersToConfirm = nil } })) {
+            Button("Delete and Change", role: .destructive) { editing.confirmCopperLayers() }
+            Button("Cancel", role: .cancel) { editing.copperLayersToConfirm = nil }
+        } message: {
+            let ask = editing.copperLayersToConfirm
+            Text("\(ask?.items ?? 0) item\(ask?.items == 1 ? " is" : "s are") on the copper layers \(ask?.count ?? 0) layers leave out. Their tracks, vias, drawings and texts are deleted, and zones taken off them.")
+        }
+    }
+}
+
+/// The board's setup, seldom changed and put away until asked for: the project's pre-defined track widths and via
+/// sizes (KiCad's Board Setup, Pre-defined Sizes), which the routing tool's width menu offers, and the stackup's and
+/// the rules' editors
+struct PCBBoardSetupSection: View {
+    @ObservedObject var board: BoardController
+    @ObservedObject var editing: PCBEditing
+    /// Put away until asked for: it is seldom changed
+    @AppStorage("pcbPanelSetup") private var shows = false
     @State private var width: Double?
     @State private var diameter: Double?
     @State private var drill: Double?
 
     var body: some View {
-        Section("Board setup") {
-            Picker("Copper layers", selection: Binding(get: { copperLayers },
-                                                       set: { n in if n != copperLayers { editing.requestCopperLayers(n) } })) {
-                ForEach(BoardEditing.copperLayerCounts, id: \.self) { Text("\($0)").tag($0) }
-            }
-            .help("The number of copper layers: the stackup follows (the board as thick as it was, 0.1 mm prepregs), and the tracks, vias and drawings on layers taken away are deleted")
-            .disabled(editing.isRouting || board.busy != nil)
-            .alert("Delete the items on the layers removed?", isPresented: Binding(
-                get: { editing.copperLayersToConfirm != nil },
-                set: { if !$0 { editing.copperLayersToConfirm = nil } })) {
-                Button("Delete and Change", role: .destructive) { editing.confirmCopperLayers() }
-                Button("Cancel", role: .cancel) { editing.copperLayersToConfirm = nil }
-            } message: {
-                let ask = editing.copperLayersToConfirm
-                Text("\(ask?.items ?? 0) item\(ask?.items == 1 ? " is" : "s are") on the copper layers \(ask?.count ?? 0) layers leave out. Their tracks, vias, drawings and texts are deleted, and zones taken off them, as KiCad's Board Setup does.")
-            }
+        Section("Board setup", isExpanded: $shows) {
             let sizes = board.predefinedSizes
             ForEach(Array(sizes.trackWidths.enumerated()), id: \.offset) { i, w in
                 row(PCBEditBar.trackTitle(w)) { $0.trackWidths.remove(at: i) }
@@ -1530,15 +1542,13 @@ struct PCBOutlineRow: View {
     let height: Double
     /// nil: an outline other than one rectangle, shown as it is
     let radius: Double?
-    let layers: Int
     @State private var edited: (width: Double, height: Double, radius: Double)
 
-    init(editing: PCBEditing, width: Double, height: Double, radius: Double?, layers: Int) {
+    init(editing: PCBEditing, width: Double, height: Double, radius: Double?) {
         self.editing = editing
         self.width = width
         self.height = height
         self.radius = radius
-        self.layers = layers
         _edited = State(initialValue: (width, height, radius ?? 0))
     }
 
@@ -1562,9 +1572,8 @@ struct PCBOutlineRow: View {
                     Text("mm").foregroundStyle(.secondary)
                 }
             }
-            LabeledContent("Copper layers", value: "\(layers)")
         } else {
-            LabeledContent("Board", value: String(format: "%.1f × %.1f mm, %d layers", width, height, layers))
+            LabeledContent("Board", value: String(format: "%.1f × %.1f mm", width, height))
         }
     }
 
@@ -1721,8 +1730,8 @@ struct PCBSidePanel: View {
                     ForEach(board.netClasses, id: \.name) { PCBNetClassRow(board: board, netClass: $0) }
                 }
             }
-            if board.availability == .board, let picture = board.picture {
-                PCBBoardSetupSection(board: board, editing: board.editing, copperLayers: picture.copperLayers.count)
+            if board.availability == .board, board.picture != nil {
+                PCBBoardSetupSection(board: board, editing: board.editing)
             }
             if !board.notes.isEmpty {
                 Section("Notes") {
@@ -1774,9 +1783,9 @@ struct PCBSidePanel: View {
                 Label(unrouted == 0 ? "Every connection routed" : "\(unrouted) connection\(unrouted == 1 ? "" : "s") to route",
                       systemImage: unrouted == 0 ? "checkmark.circle" : "point.topleft.down.to.point.bottomright.curvepath")
                 if let size = picture.boardSize {
-                    PCBOutlineRow(editing: board.editing, width: size.width, height: size.height, radius: picture.outlineCornerRadius,
-                                  layers: picture.copperLayers.count)
+                    PCBOutlineRow(editing: board.editing, width: size.width, height: size.height, radius: picture.outlineCornerRadius)
                 }
+                PCBCopperLayersRow(board: board, editing: board.editing, copperLayers: picture.copperLayers.count)
             }
         }
     }

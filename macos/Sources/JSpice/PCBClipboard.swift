@@ -222,18 +222,18 @@ struct PCBPasteSpecialSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Paste Special").font(.headline)
             Picker("", selection: $annotations) {
-                Text("Keep existing reference designators").tag(0)
-                Text("Assign unique reference designators").tag(1)
-                Text("Remove annotations").tag(2)
+                Text("Keep the parts' references").tag(0)
+                Text("Give them new references").tag(1)
+                Text("Take their references off").tag(2)
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
-            Toggle("Clear net assignments", isOn: $clearNets)
+            Toggle("Take them off their nets", isOn: $clearNets)
             HStack {
                 Spacer()
                 Button("Cancel") { editing.editorSheet = nil; dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("OK") {
+                Button("Paste") {
                     let how: BoardClipboard.Annotations = annotations == 1 ? .unique : annotations == 2 ? .remove : .keep
                     editing.editorSheet = nil
                     dismiss()
