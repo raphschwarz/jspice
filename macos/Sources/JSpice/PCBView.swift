@@ -1476,7 +1476,9 @@ struct PCBBoardSetupSection: View {
                 row(PCBEditBar.trackTitle(w)) { $0.trackWidths.remove(at: i) }
             }
             HStack {
-                TextField("Width", value: $width, format: .number.precision(.fractionLength(0...4)))
+                TextField("Track width", value: $width, format: .number.precision(.fractionLength(0...4)),
+                          prompt: Text("Width"))
+                    .textFieldStyle(.roundedBorder).labelsHidden()
                     .frame(width: 60)
                 Text("mm").foregroundStyle(.secondary)
                 Spacer()
@@ -1492,9 +1494,13 @@ struct PCBBoardSetupSection: View {
                 row(PCBEditBar.viaTitle(v)) { $0.vias.remove(at: i) }
             }
             HStack {
-                TextField("Via", value: $diameter, format: .number.precision(.fractionLength(0...4)))
+                TextField("Via diameter", value: $diameter, format: .number.precision(.fractionLength(0...4)),
+                          prompt: Text("Via"))
+                    .textFieldStyle(.roundedBorder).labelsHidden()
                     .frame(width: 52)
-                TextField("Hole", value: $drill, format: .number.precision(.fractionLength(0...4)))
+                TextField("Via hole", value: $drill, format: .number.precision(.fractionLength(0...4)),
+                          prompt: Text("Hole"))
+                    .textFieldStyle(.roundedBorder).labelsHidden()
                     .frame(width: 52)
                 Text("mm").foregroundStyle(.secondary)
                 Spacer()
@@ -1924,6 +1930,7 @@ struct PCBDRCSection: View {
             if board.drc == nil {
                 Text("Checked as you work: clearances, track widths, holes, the board's edges and connections. Check Design Rules runs KiCad's full check.")
                     .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
