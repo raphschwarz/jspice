@@ -640,10 +640,10 @@ struct PCBPadPropertiesSheet: View {
     @State var p: PadProperties
     @State private var problem: String?
 
-    private static let types: [(PadProperties.PadType, String)] = [(.throughHole, "Through-hole"), (.smd, "SMD"),
+    static let types: [(PadProperties.PadType, String)] = [(.throughHole, "Through-hole"), (.smd, "SMD"),
                                                                     (.connector, "Edge connector"), (.npth, "NPTH, mechanical"),
                                                                     (.aperture, "SMD aperture")]
-    private static let shapes: [(PadProperties.Shape, String)] = [(.circle, "Circular"), (.oval, "Oval"), (.rect, "Rectangular"),
+    static let shapes: [(PadProperties.Shape, String)] = [(.circle, "Circular"), (.oval, "Oval"), (.rect, "Rectangular"),
                                                                    (.trapezoid, "Trapezoidal"), (.roundrect, "Rounded rectangle"),
                                                                    (.chamferedRect, "Chamfered rectangle"),
                                                                    (.chamferedRoundRect, "Chamfered, other corners rounded"),

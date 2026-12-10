@@ -333,6 +333,9 @@ struct PCBFootprintEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 40
     @State private var dragStart: KiCadPoint?
+    /// The canvas's size as last laid out, and whether the footprint has been fitted into it once
+    @State private var canvasSize = CGSize.zero
+    @State private var fitted = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -390,7 +393,11 @@ struct PCBFootprintEditorSheet: View {
                 Button { model.deleteSelection() } label: { Image(systemName: "trash") }
                     .disabled(model.selection.isEmpty).help("Delete the selection (⌫)")
                 Button { scale = max(5, scale * 0.8) } label: { Image(systemName: "minus.magnifyingglass") }
+                    .help("Zoom out")
+                Button { fit() } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass") }
+                    .help("Zoom to fit the footprint")
                 Button { scale = min(400, scale * 1.25) } label: { Image(systemName: "plus.magnifyingglass") }
+                    .help("Zoom in")
             }
             Spacer()
             Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -418,8 +425,10 @@ struct PCBFootprintEditorSheet: View {
     private var canvas: some View {
         GeometryReader { geometry in
             let bounds = model.picture.bounds
-            let margin = 4.0
-            let box = KiCadBox(minX: bounds.minX - margin, minY: bounds.minY - margin, maxX: bounds.maxX + margin, maxY: bounds.maxY + margin)
+            // (a margin round the footprint, and where the view is larger than that, the footprint in its middle)
+            let marginX = max(Self.margin, (Double(geometry.size.width - 1) / Double(scale) - (bounds.maxX - bounds.minX)) / 2)
+            let marginY = max(Self.margin, (Double(geometry.size.height - 1) / Double(scale) - (bounds.maxY - bounds.minY)) / 2)
+            let box = KiCadBox(minX: bounds.minX - marginX, minY: bounds.minY - marginY, maxX: bounds.maxX + marginX, maxY: bounds.maxY + marginY)
             let view = PCBTransform(bounds: box, scale: scale, mirrored: false)
             ScrollView([.horizontal, .vertical]) {
                 Canvas { context, _ in
@@ -466,6 +475,14 @@ struct PCBFootprintEditorSheet: View {
                 }
             }
             .background(PCBPainter.background)
+            .onAppear {
+                canvasSize = geometry.size
+                if !fitted {
+                    fitted = true
+                    fit()
+                }
+            }
+            .onChange(of: geometry.size) { _, size in canvasSize = size }
             .focusable()
             .focused($focused)
             .onKeyPress(phases: .down) { press in
@@ -482,6 +499,17 @@ struct PCBFootprintEditorSheet: View {
                 }
             }
         }
+    }
+
+    /// The margin kept round the footprint, mm
+    private static let margin = 4.0
+
+    /// The footprint and its margin fitted into the canvas
+    private func fit() {
+        let bounds = model.picture.bounds
+        let width = bounds.maxX - bounds.minX + 2 * Self.margin, height = bounds.maxY - bounds.minY + 2 * Self.margin
+        guard width > 0, height > 0, canvasSize.width > 1, canvasSize.height > 1 else { return }
+        scale = min(400, max(5, min((canvasSize.width - 1) / CGFloat(width), (canvasSize.height - 1) / CGFloat(height))))
     }
 
     /// The items selected outlined
@@ -512,6 +540,10 @@ private struct PCBFootprintEditorPanel: View {
     @State private var reference = ""
     @State private var value = ""
     @State private var pad: PadProperties?
+    /// Whether the fields hold the footprint's values yet (nothing is taken from them before)
+    @State private var loaded = false
+    private enum Field: Hashable { case name, description, keywords, reference, value }
+    @FocusState private var focus: Field?
 
     var body: some View {
         ScrollView {
@@ -529,6 +561,32 @@ private struct PCBFootprintEditorPanel: View {
         .onAppear(perform: load)
         .onChange(of: model.picture.footprints.first?.reference) { _, _ in load() }
         .onChange(of: model.selection) { _, _ in loadPad() }
+        .onChange(of: focus) { _, _ in commit() }
+    }
+
+    /// What was typed taken, on Return or on leaving a field: only what differs from the footprint's
+    private func commit() {
+        guard loaded, let editor = model.editor else { return }
+        // (a footprint has a name: an emptied one is put back)
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { name = editor.name }
+        if name != editor.name || description != (editor.footprint.value("descr") ?? "") || keywords != (editor.footprint.value("tags") ?? "") {
+            model.setLibraryProperties(name: name, description: description, keywords: keywords)
+        }
+        guard let now = model.editor else { return }
+        let fp = KiCadFootprint(now.footprint, board: now.board)
+        if reference != fp.reference { model.setField("Reference", reference) }
+        if value != fp.value { model.setField("Value", value) }
+    }
+
+    private func label(_ title: String) -> some View {
+        Text(title).font(.callout).foregroundStyle(.secondary).fixedSize().gridColumnAlignment(.trailing)
+    }
+
+    private func field(_ title: String, _ text: Binding<String>, _ which: Field) -> some View {
+        GridRow {
+            label(title)
+            TextField("", text: text).focused($focus, equals: which).onSubmit(commit).help(text.wrappedValue)
+        }
     }
 
     private func load() {
@@ -539,6 +597,7 @@ private struct PCBFootprintEditorPanel: View {
         let fp = KiCadFootprint(editor.footprint, board: editor.board)
         reference = fp.reference
         value = fp.value
+        loaded = true
         loadPad()
     }
 
@@ -549,12 +608,13 @@ private struct PCBFootprintEditorPanel: View {
     private var footprint: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Footprint").font(.headline)
-            TextField("Name", text: $name)
-            TextField("Description", text: $description)
-            TextField("Keywords", text: $keywords)
-            Button("Set") { model.setLibraryProperties(name: name, description: description, keywords: keywords) }
-            TextField("Reference", text: $reference).onSubmit { model.setField("Reference", reference) }
-            TextField("Value", text: $value).onSubmit { model.setField("Value", value) }
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                field("Name", $name, .name)
+                field("Description", $description, .description)
+                field("Keywords", $keywords, .keywords)
+                field("Reference", $reference, .reference)
+                field("Value", $value, .value)
+            }
         }
     }
 
@@ -563,19 +623,45 @@ private struct PCBFootprintEditorPanel: View {
             Text("Pad").font(.headline)
             if let id = model.selectedPad, pad != nil {
                 let p = Binding(get: { pad ?? PadProperties() }, set: { pad = $0 })
-                TextField("Number", text: p.number)
-                Picker("Type", selection: p.type) {
-                    ForEach(PadProperties.PadType.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    GridRow {
+                        label("Number")
+                        TextField("", text: p.number).frame(width: 64)
+                    }
+                    GridRow {
+                        label("Type")
+                        Picker("", selection: p.type) {
+                            ForEach(PCBPadPropertiesSheet.types, id: \.0) { Text($0.1).tag($0.0) }
+                        }
+                        .labelsHidden()
+                    }
+                    GridRow {
+                        label("Shape")
+                        Picker("", selection: p.shape) {
+                            ForEach(PCBPadPropertiesSheet.shapes, id: \.0) { Text($0.1).tag($0.0) }
+                        }
+                        .labelsHidden()
+                    }
+                    GridRow {
+                        label("Size")
+                        HStack(spacing: 4) {
+                            TextField("", value: p.size.x, format: .number.precision(.fractionLength(0...4))).frame(width: 64)
+                                .help("Width")
+                            Text("×").foregroundStyle(.secondary)
+                            TextField("", value: p.size.y, format: .number.precision(.fractionLength(0...4))).frame(width: 64)
+                                .help("Height")
+                            Text("mm").foregroundStyle(.secondary)
+                        }
+                    }
+                    GridRow {
+                        label("Hole")
+                        HStack(spacing: 4) {
+                            TextField("", value: p.drill.x, format: .number.precision(.fractionLength(0...4))).frame(width: 64)
+                            Text("mm").foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                Picker("Shape", selection: p.shape) {
-                    ForEach(PadProperties.Shape.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                HStack {
-                    TextField("Width", value: p.size.x, format: .number.precision(.fractionLength(0...4)))
-                    TextField("Height", value: p.size.y, format: .number.precision(.fractionLength(0...4)))
-                }
-                TextField("Hole", value: p.drill.x, format: .number.precision(.fractionLength(0...4)))
-                Button("Set Pad") { if let pad { model.setPad(id, pad) } }
+                Button("Apply to Pad") { if let pad { model.setPad(id, pad) } }
             } else {
                 Text("Select a pad to set its properties.").font(.callout).foregroundStyle(.secondary)
             }
@@ -623,10 +709,20 @@ private struct PCBFootprintEditorPanel: View {
                     .help("Save the footprint into its library")
             }
             if let library = model.library {
-                Picker("Library", selection: $model.saveAsLibrary) {
-                    ForEach(library.libraries.keys.sorted(), id: \.self) { Text($0).tag($0) }
+                Text("A copy, in a library").font(.callout).foregroundStyle(.secondary).padding(.top, 4)
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    GridRow {
+                        label("Library")
+                        Picker("", selection: $model.saveAsLibrary) {
+                            ForEach(library.libraries.keys.sorted(), id: \.self) { Text($0).tag($0) }
+                        }
+                        .labelsHidden()
+                    }
+                    GridRow {
+                        label("Name")
+                        TextField("", text: $model.saveAsName)
+                    }
                 }
-                TextField("Name", text: $model.saveAsName)
                 Button("Save As") { model.saveAs() }
                     .help("The footprint saved into the library chosen under the name given (its value too, where it was its name)")
             }

@@ -13,6 +13,8 @@ struct PCBNetInspector: View {
     let picture: KiCadBoardPicture?
     @State private var expanded: Set<String> = []
     @State private var rulesText = ""
+    /// The seldom-set options shown: nets without pads, and the user's own groups
+    @State private var showsOptions = false
 
     private var settings: Binding<NetInspector.Settings> { $appearance.inspectorSettings }
 
@@ -38,16 +40,11 @@ struct PCBNetInspector: View {
                 .frame(maxWidth: 180)
                 .help("Nets whose name or net class holds this, case aside")
             Toggle("Group by net class", isOn: settings.groupByNetclass)
-            Toggle("Nets of no pads", isOn: settings.showZeroPadNets)
-                .help("Show nets that have no pads too")
-            TextField("Group rules", text: $rulesText)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 200)
-                .onSubmit {
-                    appearance.inspectorSettings.customGroupRules = rulesText.split(separator: ",")
-                        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                }
-                .help("Custom groups, separated by commas: a regular expression between ^ and $ or between slashes, a wildcard pattern (* and ?), or a part of the nets' names")
+            // (what is seldom set, one click away)
+            Button { showsOptions.toggle() } label: { Image(systemName: "ellipsis.circle") }
+                .buttonStyle(.borderless)
+                .help("Nets without pads, and groups of your own")
+                .popover(isPresented: $showsOptions, arrowEdge: .bottom) { options }
             Spacer()
             if !appearance.highlighted.isEmpty {
                 Button("Clear Highlight") { appearance.clearHighlight() }
@@ -59,23 +56,64 @@ struct PCBNetInspector: View {
         .padding(.vertical, 6)
     }
 
+    private var options: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Show nets without pads", isOn: settings.showZeroPadNets)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Groups of your own")
+                TextField("GND*, /^D[0-9]+/, CLK", text: $rulesText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(setRules)
+                Text("Separated by commas: a part of the nets' names, a pattern with * and ?, or a regular expression between slashes.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+        .onDisappear(perform: setRules)
+    }
+
+    private func setRules() {
+        let rules = rulesText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if rules != appearance.inspectorSettings.customGroupRules { appearance.inspectorSettings.customGroupRules = rules }
+    }
+
     private static func width(_ column: Int) -> CGFloat { column == 0 ? 170 : column == 1 ? 100 : 96 }
+
+    /// A column's title in plain words: the measures', and a copper layer's name as the rest of the app has it
+    private static func title(_ title: String) -> String {
+        switch title {
+        case "Netclass": return "Net Class"
+        case "Total Length": return "Length"
+        case "Via Count": return "Vias"
+        case "Pad Count": return "Pads"
+        case "Name", "Via Length", "Track Length", "Die Length": return title
+        default: return PCBNames.layer(title)
+        }
+    }
 
     private func table(_ inspector: NetInspector) -> some View {
         let rows = inspector.rows(appearance.inspectorSettings)
         let columns = inspector.titles.count
-        return ScrollView([.horizontal, .vertical]) {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                Section {
-                    ForEach(rows) { row in
-                        rowView(row, inspector, columns: columns)
-                        if row.isGroup && expanded.contains(row.id) {
-                            ForEach(row.children) { child in rowView(child, inspector, columns: columns, indent: true) }
+        let width = (0..<columns).reduce(CGFloat(6)) { $0 + Self.width($1) }
+        // (the table from the panel's leading edge and its top, not in the middle of a panel wider or taller than it)
+        return GeometryReader { geometry in
+            ScrollView([.horizontal, .vertical]) {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    Section {
+                        ForEach(rows) { row in
+                            rowView(row, inspector, columns: columns)
+                            if row.isGroup && expanded.contains(row.id) {
+                                ForEach(row.children) { child in rowView(child, inspector, columns: columns, indent: true) }
+                            }
                         }
+                    } header: {
+                        header(inspector)
                     }
-                } header: {
-                    header(inspector)
                 }
+                // (as wide as the panel at least, so the titles' band and a highlighted row cross all of it)
+                .frame(width: max(geometry.size.width, width), alignment: .leading)
+                .frame(minHeight: geometry.size.height, alignment: .top)
             }
         }
     }
@@ -92,7 +130,7 @@ struct PCBNetInspector: View {
                     appearance.inspectorSettings = s
                 } label: {
                     HStack(spacing: 2) {
-                        Text(title).lineLimit(1)
+                        Text(Self.title(title)).lineLimit(1)
                         if appearance.inspectorSettings.sortingColumn == column {
                             Image(systemName: appearance.inspectorSettings.sortAscending ? "chevron.up" : "chevron.down").font(.system(size: 8))
                         }
@@ -102,10 +140,12 @@ struct PCBNetInspector: View {
                 }
                 .buttonStyle(.plain)
                 .font(.caption.weight(.semibold))
-                .help("Sort by \(title)")
+                .help("Sort by \(Self.title(title).lowercased())")
             }
         }
+        .padding(.leading, 6)
         .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -126,7 +166,9 @@ struct PCBNetInspector: View {
                 .padding(.horizontal, 4)
             }
         }
+        .padding(.leading, 6)
         .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(highlighted ? Color.accentColor.opacity(0.25) : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture {
