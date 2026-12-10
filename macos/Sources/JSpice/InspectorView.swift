@@ -74,6 +74,12 @@ struct ElementInspector: View {
                 }
             }
 
+            // in the PCB view the part's footprint and place on the board come first; what it does in the
+            // simulation follows, as in the schematic
+            if editor.board == .pcb {
+                PCBPartSection(editor: editor, board: editor.pcb, element: element)
+            }
+
             if !element.kind.models.isEmpty {
                 Section {
                     Picker("Model", selection: Binding(
@@ -204,7 +210,9 @@ struct ElementInspector: View {
                 }
             }
 
-            PCBPartSection(editor: editor, board: editor.pcb, element: element)
+            if editor.board != .pcb {
+                PCBPartSection(editor: editor, board: editor.pcb, element: element)
+            }
 
             if element.kind != .ground {
                 Section("Measurements") {
