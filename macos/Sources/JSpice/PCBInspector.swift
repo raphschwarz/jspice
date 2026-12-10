@@ -183,7 +183,8 @@ struct PCBDesignSection: View {
             case .unsaved:
                 Text("Save the circuit to make its board.").foregroundStyle(.secondary)
             case .noKiCad:
-                Text("Install KiCad 10 or later to make its board.").foregroundStyle(.secondary)
+                // (said on the PCB view, with where to get it: not a standing line beside every schematic)
+                EmptyView()
             }
         } header: {
             Text("Printed circuit board")

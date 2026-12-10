@@ -763,8 +763,9 @@ struct CircuitInspector: View {
             if onBoard {
                 simulationSection
             } else {
-                // (a board's settings once there is something to put on one)
-                if partCount > 0 { PCBDesignSection(editor: editor, board: editor.pcb) }
+                // (a board's settings once there is something to put on one, beside the schematic it is made from: a
+                // breadboard, a stripboard or a perfboard has nothing to do with them)
+                if partCount > 0 && editor.board == .schematic { PCBDesignSection(editor: editor, board: editor.pcb) }
                 Section {
                     Text("Select a part to edit it. To add one, pick it in the library and click or drag on the canvas.")
                         .foregroundStyle(.secondary)
