@@ -392,7 +392,7 @@ struct BoardSidePanel: View {
                         .help("Every connection on the board was checked against the schematic").foregroundStyle(.green)
                 } else {
                     ForEach(problems, id: \.self) {
-                        Label($0, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        Label($0, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -404,7 +404,7 @@ struct BoardSidePanel: View {
             if !notes.isEmpty {
                 Section("Notes") {
                     // (what to do to the board: read whole, on as many lines as it takes)
-                    ForEach(notes, id: \.self) { Text($0).font(.callout).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true) }
+                    ForEach(notes, id: \.self) { Text($0).font(.callout).foregroundStyle(.primary).lineLimit(nil).fixedSize(horizontal: false, vertical: true) }
                 }
             }
             Section("Parts") {
@@ -412,8 +412,8 @@ struct BoardSidePanel: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(part.0).font(.callout.weight(.medium)).foregroundStyle(.primary)
                         // (where each pin goes, and how the part is turned: whole, not cut at the panel's edge)
-                        Text(part.1).font(.caption.monospaced()).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        if let note = part.2 { Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                        Text(part.1).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                        if let note = part.2 { Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(nil).fixedSize(horizontal: false, vertical: true) }
                     }
                 }
             }
@@ -422,7 +422,7 @@ struct BoardSidePanel: View {
                     ForEach(Array(offBoard.enumerated()), id: \.offset) { _, item in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.0).font(.callout.weight(.medium)).foregroundStyle(.primary)
-                            Text(item.1).font(.caption.monospaced()).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(item.1).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }

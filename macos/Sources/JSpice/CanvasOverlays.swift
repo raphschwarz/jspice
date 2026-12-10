@@ -359,7 +359,7 @@ struct ShortcutsSheet: View {
                 HStack(alignment: .top, spacing: 28) {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(general, id: \.0) { group in
-                            section(group.0, group.1)
+                            section(group.0, group.1, keys: 132)
                         }
                     }
                     .frame(width: 400, alignment: .leading)
@@ -374,10 +374,11 @@ struct ShortcutsSheet: View {
         .frame(width: 740, height: 600)
     }
 
-    private func section(_ title: String, _ rows: [(String, String)]) -> some View {
+    private func section(_ title: String, _ rows: [(String, String)], keys: CGFloat = 0) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline)
-            // (a column of keys as wide as the section's longest, so what they do lines up)
+            // (a column of keys as wide as the section's longest, and no narrower than `keys`, so what they do lines up
+            // within a section and from one section to the next)
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
                 ForEach(rows, id: \.0) { keys, action in
                     GridRow {
@@ -385,6 +386,7 @@ struct ShortcutsSheet: View {
                             .font(.callout.monospaced())
                             .foregroundStyle(.secondary)
                             .fixedSize()
+                            .frame(minWidth: keys, alignment: .leading)
                         Text(action).font(.callout)
                     }
                 }

@@ -151,8 +151,8 @@ struct PCBImpedanceSheet: View {
                 Button(differential ? "Apply to \(netClass.name)'s Differential Pairs" : "Apply to \(netClass.name)'s Track Width") { apply() }
                     .keyboardShortcut(.defaultAction)
                     .disabled({ if case .success = outcome { return false } else { return true } }())
-                    .help(differential ? "The net class's differential pair width and gap, in the board's KiCad project: the pairs routed from then on take them"
-                                       : "The net class's track width, in the board's KiCad project: the tracks routed from then on take it")
+                    .help(differential ? "The net class's differential pair width and gap, in the board's project: the pairs routed from then on take them"
+                                       : "The net class's track width, in the board's project: the tracks routed from then on take it")
             }
         }
         .padding(20)
@@ -181,7 +181,8 @@ struct PCBImpedanceSheet: View {
             ForEach(side.dropFirst(), id: \.self) { Text(PCBNames.layer($0)).tag($0) }
         }
         .labelsHidden()
-        .frame(width: 180, alignment: .leading)
+        // (as wide as its longest layer's name, so none is cut)
+        .fixedSize()
     }
 
     /// What was read from the board's stackup for the layer
@@ -246,7 +247,7 @@ struct PCBImpedanceSheet: View {
                     Text(String(format: "%.2f ps/cm", r.delayPsPerCm)).monospacedDigit()
                 }
             }
-            Text("As KiCad's Board Setup works it out for a tuning profile: at 1 GHz, copper of 1.72e-8 Ω·m, no cover over a microstrip.")
+            Text("Worked out at 1 GHz, for copper of 1.72e-8 Ω·m and no cover over a microstrip.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

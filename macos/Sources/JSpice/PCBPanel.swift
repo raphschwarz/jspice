@@ -131,6 +131,7 @@ struct PCBPanelSheet: View {
                     board.panelize(made, second: second)
                 }
                 .keyboardShortcut(.defaultAction)
+                .disabled(problem != nil)
             }
         }
         .padding(20)

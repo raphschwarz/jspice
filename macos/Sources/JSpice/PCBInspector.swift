@@ -174,7 +174,10 @@ struct PCBDesignSection: View {
             switch board.availability {
             case .board:
                 LabeledContent("File", value: board.boardName)
-                LabeledContent("KiCad", value: board.isLive ? "Open, in step" : board.isOpenInKiCad ? "Open, out of reach" : "Not open")
+                // (said only while the board is open in KiCad too: otherwise there is nothing to tell)
+                if board.isLive || board.isOpenInKiCad {
+                    LabeledContent("KiCad", value: board.isLive ? "Open, in step" : "Open, out of reach")
+                }
             case .noBoard:
                 Button("Make Board…") { editor.board = .pcb }
             case .unsaved:
