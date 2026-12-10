@@ -34,7 +34,10 @@ KiCad itself (10 or later) is still used for some things:
 | **File ▸ Export ▸ KiCad Netlist…** | Nothing. |
 
 Where KiCad is not installed, or is older than 10, the PCB view says so, with a **Download KiCad** link and a
-**Look Again** button for once it is installed, and the PCB menu's commands lead to that view.
+**Look Again** button for once it is installed, and the PCB menu's commands lead to that view. The one piece of
+all this that needs no KiCad at all is JSpice's own fabrication writers, which make the Gerbers, drill and
+position files of a board file that already exists: see
+[With KiCad, or without](fabrication-and-assembly.md#with-kicad-or-without).
 
 ## Making a board from a schematic
 
@@ -54,12 +57,12 @@ Each part goes on a footprint from KiCad's libraries:
 | Part | Through-hole | Surface-mount |
 | --- | --- | --- |
 | Resistors | ¼ W axial | 0805 |
-| Capacitors | ceramic discs; radial electrolytics sized by their capacitance | SMD electrolytics sized by their capacitance |
-| Diodes | DO-35 / DO-41 | SOD-123 / SMA |
+| Capacitors | ceramic discs; radial electrolytics sized by their capacitance | 0805; SMD electrolytics sized by their capacitance |
+| Diodes | DO-35 (signal diodes) or DO-41 (rectifiers) | SOD-123 (signal diodes) or SMA (rectifiers) |
 | LEDs | 5 mm | 0805 |
 | Transistors | TO-92, with their pads in KiCad's order | SOT-23, with their pads in KiCad's order |
 | Chips | DIP, with their units packed | SOIC, with their units packed |
-| Pots | Alpha pots | |
+| Pots | Alpha pots | Alpha pots (through-hole in either style) |
 
 - Supplies, and what is wired from off the board, go on pin headers.
 - The parts are placed in the schematic's order inside an outline round them.
