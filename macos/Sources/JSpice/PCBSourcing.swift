@@ -142,7 +142,7 @@ struct PCBSourcingSheet: View {
         }
         .padding(20)
         .frame(width: 960, height: 600)
-        .task { load() }
+        .task { await load() }
         .onChange(of: supplierName) { _, _ in
             credentials = SourcingKeychain.values(supplier)
             editingCredentials = false
@@ -222,9 +222,12 @@ struct PCBSourcingSheet: View {
         value.formatted(.currency(code: currency.isEmpty ? "USD" : currency).precision(.fractionLength(0...digits)))
     }
 
-    private func load() {
+    private func load() async {
         credentials = SourcingKeychain.values(supplier)
-        guard let file = board.boardFile, let read = try? KiCadBoard.read(file) else {
+        // the board as it stands (with what KiCad's open editor has not saved yet), else its file
+        var read = await board.boardForEditing()?.0
+        if read == nil, let file = board.boardFile { read = try? KiCadBoard.read(file) }
+        guard let read else {
             problem = "The board has no file yet."
             return
         }

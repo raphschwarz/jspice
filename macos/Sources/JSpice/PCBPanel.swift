@@ -137,6 +137,8 @@ struct PCBPanelSheet: View {
         .padding(20)
         .frame(width: 680)
         .task {
+            // the board as it stands (with what KiCad's open editor has not saved yet), else its file
+            if source == nil { source = await board.boardForEditing()?.0 }
             if source == nil, let file = board.boardFile { source = try? KiCadBoard.read(file) }
             update()
         }
