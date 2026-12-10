@@ -22,7 +22,7 @@ for installing it, building it and finding your way round its sources.
 | [Printed circuit boards](docs/pcb.md) | Making a board, the board editor, routing, checks, working with KiCad |
 | [Fabrication and assembly](docs/fabrication-and-assembly.md) | Fabrication files, board house limits, panels, prices, hand assembly |
 | [AI control](docs/ai-control.md) | The MCP server and its tools |
-| [Keyboard shortcuts](docs/shortcuts.md) | Every shortcut, by area |
+| [Keyboard shortcuts](docs/shortcuts.md) | The keys and gestures, by area |
 | [How it works](docs/how-it-works.md) | The simulation engine, how it is checked, the source layout, limitations |
 | [Audio Unit checklist](docs/audio-unit-checklist.md) | Checking the Audio Unit in a real host |
 

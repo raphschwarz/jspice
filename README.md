@@ -117,7 +117,7 @@ To build it yourself, see [`macos/README.md`](macos/README.md#build-it-yourself)
 | [Printed circuit boards](macos/docs/pcb.md) | Making a board, the board editor, routing, checks, working with KiCad |
 | [Fabrication and assembly](macos/docs/fabrication-and-assembly.md) | Fabrication files, board house limits, panels, prices, hand assembly |
 | [AI control](macos/docs/ai-control.md) | The MCP server and its tools |
-| [Keyboard shortcuts](macos/docs/shortcuts.md) | Every shortcut, by area |
+| [Keyboard shortcuts](macos/docs/shortcuts.md) | The keys and gestures, by area |
 | [How it works](macos/docs/how-it-works.md) | The simulation engine, how it is checked against ngspice, the source layout, limitations |
 
 ## The Java library

@@ -12,14 +12,14 @@ model, see [Parts](parts.md).
 
 ## Drawing a circuit
 
-Editing is fast and keyboard-first: every part has a key, and the selection can be moved, duplicated and stepped
+Editing is fast and keyboard-first: the common parts have a key each, and the selection can be moved, duplicated and stepped
 through from the keyboard.
 
 ### Picking a part
 
 - **From the library.** Pick a part in the library on the left. The library can be searched.
-- **By its key.** Every part has a shortcut: a letter for the common ones (`R` resistor, `C` capacitor, `W` wire, …),
-  ⇧ and a letter for the rest. The shortcuts are shown in the library and in **Help ▸ Keyboard Shortcuts** (⌘/); see
+- **By its key.** Many parts have a shortcut: a letter for the common ones (`R` resistor, `C` capacitor, `W` wire, …),
+  ⇧ and a letter for others. The shortcuts are shown in the library and in **Help ▸ Keyboard Shortcuts** (⌘/); see
   also [Keyboard shortcuts](shortcuts.md).
 - **From the palette.** ⌘K or / opens a palette (**Circuit ▸ Add Part…**): type a part's name, its category or a real
   part it models ("TL072", "LM13700", "vactrol") and press Return.

@@ -739,7 +739,7 @@ struct PCBAppearancePanel: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
-            .help("The layers other than the one worked on: shown as they are, dimmed, or hidden (H)")
+            .help("The layers other than the one worked on: shown as they are, dimmed, or hidden. H dims them, or shows them as they are again.")
             HStack {
                 Menu {
                     ForEach(KiCadBoardAppearance.presets, id: \.name) { preset in
