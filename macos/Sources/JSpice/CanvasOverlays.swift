@@ -362,7 +362,7 @@ struct ShortcutsSheet: View {
                             section(group.0, group.1, keyWidth: 132)
                         }
                     }
-                    .frame(width: 400, alignment: .leading)
+                    .frame(width: 440, alignment: .leading)
                     section("Parts", ElementKind.allCases.compactMap { kind in
                         kind.shortcutLabel.map { ($0, kind.displayName) }
                     })
@@ -371,7 +371,7 @@ struct ShortcutsSheet: View {
                 .padding(20)
             }
         }
-        .frame(width: 740, height: 600)
+        .frame(width: 780, height: 600)
     }
 
     private func section(_ title: String, _ rows: [(String, String)], keyWidth: CGFloat = 0) -> some View {
