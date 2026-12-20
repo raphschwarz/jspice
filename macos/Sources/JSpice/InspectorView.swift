@@ -251,25 +251,7 @@ struct ElementInspector: View {
         } else if !element.kind.params.isEmpty {
             Section("Properties") {
                 ForEach(element.kind.params.filter { !$0.advanced }, id: \.key) { spec in
-                    let choices = inspectorChoices(element.kind, spec)
-                    if choices.isEmpty {
-                        ParameterRow(editor: editor, elementID: element.id, spec: spec, value: element[param: spec.key],
-                                     percent: isPercent(element.kind, spec))
-                    } else {
-                        Picker(inspectorName(element.kind, spec), selection: Binding(
-                            get: { element[param: spec.key] },
-                            set: { editor.setParameter(element.id, spec, to: $0) }
-                        )) {
-                            ForEach(choices, id: \.value) { choice in
-                                Text(choice.name).tag(choice.value)
-                            }
-                            if !choices.contains(where: { $0.value == element[param: spec.key] }) {
-                                Text(formatParameter(element[param: spec.key], spec)).tag(element[param: spec.key])
-                            }
-                        }
-                        // two or three settings side by side; more in a menu
-                        .pickerStyle(choices.count <= 3 ? .segmented : .menu)
-                    }
+                    propertyRow(spec)
                 }
             }
         }
@@ -314,6 +296,35 @@ struct ElementInspector: View {
                        isOn: Binding(get: { element.closed }, set: { _ in editor.toggleSwitch(element.id) }))
             } footer: {
                 Text("You can also click the switch on the canvas.")
+            }
+        }
+    }
+
+    /// One of the part's values: a field and slider, or a choice of its few settings
+    @ViewBuilder private func propertyRow(_ spec: ParamSpec) -> some View {
+        let choices = inspectorChoices(element.kind, spec)
+        if choices.isEmpty {
+            ParameterRow(editor: editor, elementID: element.id, spec: spec, value: element[param: spec.key],
+                         percent: isPercent(element.kind, spec))
+        } else if choices.count <= 3 {
+            // two or three settings side by side
+            choicePicker(spec, choices).pickerStyle(.segmented)
+        } else {
+            choicePicker(spec, choices).pickerStyle(.menu)
+        }
+    }
+
+    private func choicePicker(_ spec: ParamSpec, _ choices: [ParamChoice]) -> some View {
+        let value = element[param: spec.key]
+        return Picker(inspectorName(element.kind, spec), selection: Binding(
+            get: { element[param: spec.key] },
+            set: { editor.setParameter(element.id, spec, to: $0) }
+        )) {
+            ForEach(choices, id: \.value) { choice in
+                Text(choice.name).tag(choice.value)
+            }
+            if !choices.contains(where: { $0.value == value }) {
+                Text(formatParameter(value, spec)).tag(value)
             }
         }
     }
