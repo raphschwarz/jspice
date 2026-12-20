@@ -34,9 +34,9 @@ While placing, a ghost of the part follows the pointer and a pill says what you 
 | `F` or `⇧⌘R` | flip the selected parts that have a direction: transistors, op-amps, potentiometers and the other parts that stay horizontal or vertical (chips, tubes, transformers, blocks) |
 | `Tab` `⇧Tab` | select the next or previous part |
 | `⌘A` `⌘C` `⌘X` `⌘V` | select all, copy, cut, paste |
-| `⌥⌘T` | tidy up: redraw the circuit as a neat schematic (**Circuit ▸ Tidy Up**) |
+| `⌥⌘T` | tidy up: redraw the circuit as a neat schematic (**Edit ▸ Tidy Up**) |
 | `⇧⌘B` | save the circuit as a block (**Circuit ▸ Save as Block…**) |
-| `⌘U` | upload the selected microcontroller's sketch (**Circuit ▸ Upload Sketch**; also **Upload** in the sketch editor) |
+| `⌘U` | upload the selected microcontroller's sketch (**Microcontroller ▸ Upload Sketch**; also **Upload** in the sketch editor) |
 
 ## View and simulation
 
@@ -81,7 +81,6 @@ key is added by name with `⌘K` or `/`.
 | Key | Action |
 | --- | --- |
 | `⌘1` … `⌘5` | show the schematic, the breadboard, the stripboard, the perfboard, the PCB |
-| `⌥⌘B` | switch between the schematic and the PCB (**PCB ▸ Show PCB** / **Show Schematic**) |
 | `⌥⌘U` | update the board from the schematic (**PCB ▸ Update Board from Schematic**) |
 | `⌥⌘K` | edit the board in KiCad (**PCB ▸ Edit Board in KiCad**) |
 
@@ -148,7 +147,7 @@ While tuning a length:
 | `W` `⇧W` | with Draw Graphics: the pen 0.1 mm wider, narrower |
 | `⌘C` `⌘X` `⌘V` | copy, cut, paste |
 | `⌘D` | duplicate the selection |
-| `⇧⌘V` | **PCB ▸ Paste Special…** |
+| `⇧⌘V` | **Edit ▸ Paste Special…** |
 | `⌘=` `⌘-` `⌘0` | zoom in, out, to fit |
 | `⌘`-click or `⇧`-click | add a footprint to the selection, or take it out |
 

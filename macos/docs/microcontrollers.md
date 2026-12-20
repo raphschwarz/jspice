@@ -30,9 +30,9 @@ pull-ups (and pull-downs on the Pico).
 
 1. Put a microcontroller in the circuit and select it.
 2. Write a sketch as in the Arduino IDE (`setup()`, `loop()`, `pinMode`, `digitalWrite`, `analogRead`,
-   `analogWrite`, `delay`, `millis`, `tone`, `Serial`…). **Circuit ▸ Edit Sketch…**, or **Edit Sketch…** in the
+   `analogWrite`, `delay`, `millis`, `tone`, `Serial`…). **Microcontroller ▸ Edit Sketch…**, or **Edit Sketch…** in the
    inspector's Program section, opens it.
-3. Upload it with **Circuit ▸ Upload Sketch** (⌘U) or the inspector's **Upload** button.
+3. Upload it with **Microcontroller ▸ Upload Sketch** (⌘U) or the inspector's **Upload** button.
 
 The sketch is compiled with the board's real compiler and Arduino core, and the chip runs the firmware instruction
 by instruction. If the sketch does not build, the inspector lists the errors with their line numbers. The
@@ -268,7 +268,7 @@ whose debug freeze bits are clear.
 
 ## Chip Support
 
-**Circuit ▸ Chip Support…** installs the compiler and the core the first time, downloaded and checked against their
+**Microcontroller ▸ Chip Support…** installs the compiler and the core the first time, downloaded and checked against their
 checksums into JSpice's Application Support folder. There is nothing else to install.
 
 | Chips | What is downloaded | Size |

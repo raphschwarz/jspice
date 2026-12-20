@@ -22,7 +22,7 @@ Circuits are drawn the way a person would draw them:
 - supply rails are flags (`+12V`, `VCC`);
 - real wires are routed around the parts, with junction dots and few bends or crossings.
 
-**Circuit ▸ Tidy Up** (⌥⌘T, or the `tidy_up` tool) redraws any circuit, hand-drawn ones included, the same way,
+**Edit ▸ Tidy Up** (⌥⌘T, or the `tidy_up` tool) redraws any circuit, hand-drawn ones included, the same way,
 keeping every connection.
 
 ## Connecting Claude
@@ -79,7 +79,7 @@ voltage.
 | `add_part` | Adds one part, by its connections or at grid positions. |
 | `add_wire` | Draws a wire between two grid points. |
 | `remove_part` | Removes a part by name. |
-| `tidy_up` | Redraws the circuit as a tidy schematic (as **Circuit ▸ Tidy Up** does), keeping every connection. |
+| `tidy_up` | Redraws the circuit as a tidy schematic (as **Edit ▸ Tidy Up** does), keeping every connection. |
 | `set_parameter` | Sets one parameter of a part. |
 | `set_model` | Makes a part behave like a real part, setting all of that model's parameters. |
 | `set_switch` | Opens or closes a switch or push button. |

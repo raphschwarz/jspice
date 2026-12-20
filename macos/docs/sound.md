@@ -88,7 +88,7 @@ faceplate, like a plugin's interface for testing an audio circuit:
 
 Double-click a label to rename the part.
 
-Toggle the panel with **Panel** in the toolbar (or **View ▸ Front Panel**).
+Toggle the panel with **Show ▸ Front Panel** in the toolbar (or **View ▸ Front Panel**).
 
 ![A Schmitt oscillator circuit running in dark mode: below the schematic, a front panel with one knob for the potentiometer and a level meter for the speaker, and below that two scopes](images/panel-dark.png)
 

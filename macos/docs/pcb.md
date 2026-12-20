@@ -27,7 +27,7 @@ KiCad itself (10 or later) is still used for some things:
 | Place, route, drag, draw, pour and fill zones, add teardrops, tune lengths, the checks made as you edit, the net inspector, the 3D view | Nothing more: this is JSpice's own code. Two exceptions: a board with one of the few things JSpice's filler does not fill yet has its zones filled by KiCad's command line, and the 3D view has `kicad-cli` turn footprints' STEP and IGES models into triangles. |
 | **Edit in KiCad**, the live link, cross-probing | KiCad's PCB editor open on the board, with KiCad's API on. |
 | **PCB ▸ Check Design Rules** (KiCad's full check) | `kicad-cli`. |
-| **PCB ▸ Fabrication Files** | `kicad-cli`; or, with **Without KiCad**, JSpice's own writers, which make no STEP model and no picture of the board. |
+| **PCB ▸ Fabrication Files** | `kicad-cli`; or, with **Use KiCad** turned off, JSpice's own writers, which make no STEP model and no picture of the board. |
 | **Circuit ▸ Check Schematic** | Nothing: the electrical rules check is brought over too. |
 | **File ▸ Export ▸ KiCad Schematic…** | Nothing; KiCad's stock symbols are used where its libraries are installed. |
 | **File ▸ Export ▸ Schematic PDF…** | `kicad-cli` plots it where KiCad is installed; otherwise the canvas's drawing is printed. |
@@ -43,7 +43,7 @@ position files of a board file that already exists: see
 
 1. **Save the circuit.** The board is kept beside the circuit's file, so an unsaved circuit's PCB view asks you to
    save it first.
-2. **Open the PCB view**: **PCB ▸ Show PCB** (⌥⌘B), or **View ▸ PCB** (⌘5).
+2. **Open the PCB view**: **View ▸ PCB** (⌘5), or **PCB** in the toolbar.
 3. Choose the **Parts** (through-hole or surface-mount) and the **Copper layers** (2, 4 or 6), and click
    **Make Board**.
 
@@ -70,7 +70,7 @@ Each part goes on a footprint from KiCad's libraries:
 
 ### A part's footprint and its place on the board
 
-Select a part in the schematic and the inspector's **Board** section shows it as the board has it:
+Select a part in the schematic and the inspector's **Board** tab shows it as the board has it:
 
 - **Footprint.** Type it, or **Choose…** one from KiCad's libraries, drawn as it will be on the board: a library
   and one of its footprints, or a search of them all. For a symbol of KiCad's libraries that has footprint
@@ -357,13 +357,13 @@ are filled again.
   where the pointer is, its nets matched by name. Any other text on the clipboard is pasted as a text of the
   board.
 - **Edit ▸ Duplicate** (⌘D) copies the items selected and places the copies at the pointer.
-- **PCB ▸ Paste Special…** (⇧⌘V) asks first, as KiCad's dialog does: keep the parts' references, give them new
+- **Edit ▸ Paste Special…** (⇧⌘V) asks first, as KiCad's dialog does: keep the parts' references, give them new
   ones or take them off, and keep the nets or take the items off them.
-- **PCB ▸ Create Array…** makes a grid or a circle of the items selected, as KiCad's Create Array does: counts,
+- **Edit ▸ Create Array…** makes a grid or a circle of the items selected, as KiCad's Create Array does: counts,
   spacings, offsets and a stagger for a grid; the centre, the count, the angle (or a full circle) and the
   direction for a circle, with the items turned or not. The items are copied into the array or themselves
   arranged in it, and the copies keep their references or get new ones.
-- **PCB ▸ Align and Distribute** aligns the items selected to the top, bottom, left, right or a centre, or
+- **Edit ▸ Align and Distribute** aligns the items selected to the top, bottom, left, right or a centre, or
   distributes them evenly by their centres or with even gaps.
 
 ### The footprint editor

@@ -7,7 +7,7 @@ struct InspectorView: View {
 
     var body: some View {
         if let element = editor.selectedElement {
-            ElementInspector(editor: editor, element: element)
+            ElementInspector(editor: editor, board: editor.pcb, element: element)
                 .id(element.id)
         } else if editor.selection.count > 1 {
             Form {
@@ -39,223 +39,316 @@ private func formatParameter(_ value: Double, _ spec: ParamSpec) -> String {
     return SI.format(value, unit: spec.unit, digits: 4)
 }
 
+/// The inspector's tabs for one part: its values, how it is played or programmed, and its place on the board
+enum InspectorTab: String, CaseIterable, Identifiable {
+    case values = "Values", control = "Control", board = "Board"
+    var id: Self { self }
+}
+
+/// The parameters the inspector shows as a choice of a few settings although any value is allowed (a taper between
+/// linear and audio): the settings, by name
+private func inspectorChoices(_ kind: ElementKind, _ spec: ParamSpec) -> [ParamChoice] {
+    if !spec.choices.isEmpty { return spec.choices }
+    if kind == .potentiometer && spec.key == "taper" {
+        return [ParamChoice(name: "Linear", value: 0), ParamChoice(name: "Audio", value: 1)]
+    }
+    return []
+}
+
+/// A parameter's name without the explanation a choice makes unnecessary ("Taper (0 linear, 1 audio)": Taper)
+private func inspectorName(_ kind: ElementKind, _ spec: ParamSpec) -> String {
+    guard !inspectorChoices(kind, spec).isEmpty, spec.choices.isEmpty, let open = spec.name.firstIndex(of: "(") else { return spec.name }
+    return spec.name[..<open].trimmingCharacters(in: .whitespaces)
+}
+
+/// The parameters stored as a fraction that read better as a percentage (a wiper's position)
+private func isPercent(_ kind: ElementKind, _ spec: ParamSpec) -> Bool {
+    kind == .potentiometer && spec.key == "position"
+}
+
 struct ElementInspector: View {
     @ObservedObject var editor: EditorState
+    @ObservedObject var board: BoardController
     let element: Element
     @State private var name = ""
     @FocusState private var nameFocused: Bool
+    /// The tab chosen for this part; until one is, Board on the PCB view and Values elsewhere
+    @State private var chosenTab: InspectorTab?
+
+    private var hasValues: Bool {
+        let kind = element.kind
+        return !kind.models.isEmpty || !kind.params.isEmpty || kind == .block || kind == .part
+            || (kind.playsClip && element[param: "input"] < 0.5) || kind.isSwitch
+    }
+
+    private var hasControl: Bool {
+        let kind = element.kind
+        return kind.isKeyboard || kind.isMicrocontroller || MIDIMapping.mappable.contains(kind) || kind == .potentiometer
+    }
+
+    private var hasBoard: Bool {
+        board.onBoard[element.id] != nil || (editor.circuit.pcb?.offBoard.contains(element.id.uuidString) ?? false)
+    }
+
+    private var tabs: [InspectorTab] {
+        [hasValues ? .values : nil, hasControl ? .control : nil, hasBoard ? .board : nil].compactMap { $0 }
+    }
+
+    private var shownTab: InspectorTab? {
+        let tabs = tabs
+        if let chosenTab, tabs.contains(chosenTab) { return chosenTab }
+        if editor.board == .pcb && tabs.contains(.board) { return .board }
+        return tabs.first
+    }
 
     var body: some View {
         Form {
             Section {
-                HStack(spacing: 10) {
-                    Image(nsImage: SymbolIcons.image(element.kind))
-                        .renderingMode(.template)
-                        .foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        if element.kind == .wire || element.kind == .ground {
-                            Text(element.kind.displayName).font(.headline)
-                        } else {
-                            TextField("Name", text: $name)
-                                .labelsHidden()
-                                .textFieldStyle(.plain)
-                                .font(.headline)
-                                .focused($nameFocused)
-                                .onSubmit { editor.rename(element.id, to: name) }
-                                // a name typed and left (clicking elsewhere, Tab) is kept too
-                                .onChange(of: nameFocused) { _, focused in
-                                    if !focused && name != element.name { editor.rename(element.id, to: name) }
-                                }
-                            Text(element.kind.displayName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                header
+                actions
             }
 
-            // in the PCB view the part's footprint and place on the board come first; what it does in the
-            // simulation follows, as in the schematic
-            if editor.board == .pcb {
-                PCBPartSection(editor: editor, board: editor.pcb, element: element)
-            }
-
-            if !element.kind.models.isEmpty {
-                Section {
-                    Picker("Model", selection: Binding(
-                        get: { element.model?.name ?? "" },
-                        set: { name in
-                            if let model = element.kind.models.first(where: { $0.name == name }) { editor.applyModel(element.id, model) }
-                        }
-                    )) {
-                        ForEach(element.kind.models, id: \.name) { model in
-                            Text(model.title).tag(model.name)
-                        }
-                        if element.model == nil {
-                            Text("Custom").tag("")
-                        }
-                    }
-                } footer: {
-                    Text(element.model?.summary ?? "Values changed from the chosen model.")
-                }
-            }
-
-            if element.kind == .opAmp, let name = element.model?.name, let maker = MakerModelCatalog.model(forBuiltIn: name) {
-                MakerModelSection(editor: editor, element: element, model: maker)
-            }
-
-            if element.kind == .led {
-                Section("Properties") {
-                    Picker("Color", selection: Binding(
-                        get: { Int(element[param: "color"]) },
-                        set: { editor.setParameter(element.id, element.kind.params[0], to: Double($0)) }
-                    )) {
-                        ForEach(LEDColor.allCases, id: \.rawValue) { color in
-                            Text(color.name).tag(color.rawValue)
-                        }
-                    }
-                }
-            } else if !element.kind.params.isEmpty {
-                Section("Properties") {
-                    ForEach(element.kind.params.filter { !$0.advanced }, id: \.key) { spec in
-                        if spec.choices.isEmpty {
-                            ParameterRow(editor: editor, elementID: element.id, spec: spec, value: element[param: spec.key])
-                        } else {
-                            Picker(spec.name, selection: Binding(
-                                get: { element[param: spec.key] },
-                                set: { editor.setParameter(element.id, spec, to: $0) }
-                            )) {
-                                ForEach(spec.choices, id: \.value) { choice in
-                                    Text(choice.name).tag(choice.value)
-                                }
-                                if !spec.choices.contains(where: { $0.value == element[param: spec.key] }) {
-                                    Text(formatParameter(element[param: spec.key], spec)).tag(element[param: spec.key])
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if element.kind.params.contains(where: \.advanced) {
-                // the rest of the part's SPICE model card, which a manufacturer's model sets
-                Section {
-                    DisclosureGroup("SPICE Model Parameters") {
-                        ForEach(element.kind.params.filter(\.advanced), id: \.key) { spec in
-                            ParameterRow(editor: editor, elementID: element.id, spec: spec, value: element[param: spec.key])
-                        }
-                    }
-                }
-            }
-
-            if element.kind.isKeyboard {
-                SequencerSection(editor: editor, sequence: editor.sequence)
-            }
-
-            if element.kind.isMicrocontroller {
-                MicrocontrollerSection(editor: editor, element: element)
-            }
-
-            if element.kind == .block {
-                BlockSection(editor: editor, element: element)
-            }
-
-            if element.kind == .part {
-                PartSection(editor: editor, element: element)
-            }
-
-            if MIDIMapping.mappable.contains(element.kind) {
-                Section("MIDI") {
-                    let learning = editor.midiLearning == EditorState.MIDITarget(part: element.id, inner: nil)
-                    if let mapping = editor.circuit.midiMapping(part: element.id) {
-                        LabeledContent("Controller", value: mapping.label)
-                    }
-                    HStack {
-                        Button(learning ? "Move a MIDI Control…" : "MIDI Learn", systemImage: "pianokeys") {
-                            editor.learnMIDI(part: element.id)
-                        }
-                        .foregroundStyle(learning ? Color.orange : Color.primary)
-                        if editor.circuit.midiMapping(part: element.id) != nil {
-                            Button("Forget") { editor.forgetMIDI(part: element.id) }
-                        }
-                    }
-                }
-            }
-
-            if element.kind == .potentiometer {
-                KnobMotionSection(editor: editor, knob: KnobID(part: element.id))
-            }
-
-            if element.kind.playsClip && element[param: "input"] < 0.5 {
-                // microphones play a voice unless given a sound; the audio input and the pickup, the guitar riff
-                let voice = element.kind == .microphone || element.kind == .electretMic
-                Section("Sound") {
-                    let clip = element.audio ?? (voice ? AudioClip.speech : AudioClip.guitarRiff)
-                    LabeledContent(clip.name, value: String(format: "%.1f s", clip.duration))
-                    Button("Choose Sound File…", systemImage: "waveform") { editor.chooseSound(for: element.id) }
-                    if element.audio != nil {
-                        Button(voice ? "Use the Voice" : "Use the Guitar Riff", systemImage: voice ? "mouth" : "guitars") {
-                            editor.useGuitarRiff(for: element.id)
-                        }
-                    }
-                }
-            }
-
-            if element.kind.isSwitch {
-                Section {
-                    Toggle(element.kind == .footswitch ? "Effect on (pressed)" : element.kind == .jack ? "Cable plugged in" : "Closed",
-                           isOn: Binding(get: { element.closed }, set: { _ in editor.toggleSwitch(element.id) }))
-                } footer: {
-                    Text("You can also click the switch on the canvas.")
-                }
-            }
-
-            if editor.board != .pcb {
-                PCBPartSection(editor: editor, board: editor.pcb, element: element)
-            }
-
+            // what it is doing now, in view while the circuit runs
             if element.kind != .ground {
                 Section("Measurements") {
                     LiveReadings(simulation: editor.simulation, elementID: element.id)
                 }
             }
 
-            Section {
-                let quantities = scopeQuantities(for: element.kind)
-                if !quantities.isEmpty {
-                    Menu {
-                        ForEach(quantities) { quantity in
-                            Button(quantity.name) { editor.addScope(element.id, quantity) }
+            if tabs.count > 1 {
+                Section {
+                    Picker("Show", selection: Binding(get: { shownTab ?? .values }, set: { chosenTab = $0 })) {
+                        ForEach(tabs) { tab in
+                            Text(tab.rawValue).tag(tab)
                         }
-                    } label: {
-                        Label("Add to Scope", systemImage: "waveform.path.ecg")
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
-                if canPlotCurve(element.kind) {
-                    Button("Add I–V Curve Scope", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
-                        editor.addScope(element.id, .current, plot: .currentVersusVoltage)
-                    }
-                }
-                if canPlotResponse(element.kind) {
-                    Button(element.kind == .loopProbe ? "Add Loop Gain" : "Add Frequency Response", systemImage: "chart.line.downtrend.xyaxis") {
-                        editor.addScope(element.id, .voltage, plot: .frequencyResponse)
-                    }
-                }
-                if let quantity = quantities.first, canPlotSpectrum(element.kind) {
-                    Button("Add Spectrum", systemImage: "chart.bar.xaxis") {
-                        editor.addScope(element.id, quantity, plot: .spectrum)
-                    }
-                }
-                Button("Rotate", systemImage: "rotate.right") { editor.rotateSelection() }
-                if element.kind.canFlip {
-                    Button("Flip", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") { editor.flipSelection() }
-                }
-                Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteSelection() }
+            }
+
+            switch shownTab {
+            case .values: valuesTab
+            case .control: controlTab
+            case .board: PCBPartSection(editor: editor, board: board, element: element)
+            case nil: EmptyView()
             }
         }
         .formStyle(.grouped)
         .onAppear { name = element.name }
         .onChange(of: element.name) { _, newName in name = newName }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: SymbolIcons.image(element.kind))
+                .renderingMode(.template)
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                if element.kind == .wire || element.kind == .ground {
+                    Text(element.kind.displayName).font(.headline)
+                } else {
+                    TextField("Name", text: $name)
+                        .labelsHidden()
+                        .textFieldStyle(.plain)
+                        .font(.headline)
+                        .focused($nameFocused)
+                        .onSubmit { editor.rename(element.id, to: name) }
+                        // a name typed and left (clicking elsewhere, Tab) is kept too
+                        .onChange(of: nameFocused) { _, focused in
+                            if !focused && name != element.name { editor.rename(element.id, to: name) }
+                        }
+                    Text(element.kind.displayName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    /// What can be done to the part, as buttons under its name: turn it, flip it, watch it on a scope, delete it
+    private var actions: some View {
+        let kind = element.kind
+        let quantities = scopeQuantities(for: kind)
+        let plots = canPlotCurve(kind) || canPlotResponse(kind) || (!quantities.isEmpty && canPlotSpectrum(kind))
+        return HStack(spacing: 6) {
+            Button { editor.rotateSelection() } label: { Label("Rotate", systemImage: "rotate.right") }
+                .help("Rotate (⌘R)")
+            if kind.canFlip {
+                Button { editor.flipSelection() } label: {
+                    Label("Flip", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right")
+                }
+                .help("Flip (⇧⌘R)")
+            }
+            if !quantities.isEmpty || plots {
+                Menu {
+                    ForEach(quantities) { quantity in
+                        Button(quantity.name) { editor.addScope(element.id, quantity) }
+                    }
+                    if plots { Divider() }
+                    if canPlotCurve(kind) {
+                        Button("I–V Curve") { editor.addScope(element.id, .current, plot: .currentVersusVoltage) }
+                    }
+                    if canPlotResponse(kind) {
+                        Button(kind == .loopProbe ? "Loop Gain" : "Frequency Response") {
+                            editor.addScope(element.id, .voltage, plot: .frequencyResponse)
+                        }
+                    }
+                    if let quantity = quantities.first, canPlotSpectrum(kind) {
+                        Button("Spectrum") { editor.addScope(element.id, quantity, plot: .spectrum) }
+                    }
+                } label: {
+                    Label("Add to Scope", systemImage: "waveform.path.ecg").labelStyle(.titleAndIcon)
+                }
+                .fixedSize()
+                .help("Watch it on a scope, or plot its curve, response or spectrum")
+            }
+            Spacer(minLength: 0)
+            Button(role: .destructive) { editor.deleteSelection() } label: { Label("Delete", systemImage: "trash") }
+                .help("Delete (⌫)")
+        }
+        .labelStyle(.iconOnly)
+        .controlSize(.small)
+    }
+
+    /// The part's values: its model, its parameters, and the sound or switch setting it has
+    @ViewBuilder private var valuesTab: some View {
+        if !element.kind.models.isEmpty {
+            Section {
+                Picker("Model", selection: Binding(
+                    get: { element.model?.name ?? "" },
+                    set: { name in
+                        if let model = element.kind.models.first(where: { $0.name == name }) { editor.applyModel(element.id, model) }
+                    }
+                )) {
+                    ForEach(element.kind.models, id: \.name) { model in
+                        Text(model.title).tag(model.name)
+                    }
+                    if element.model == nil {
+                        Text("Custom").tag("")
+                    }
+                }
+            } footer: {
+                Text(element.model?.summary ?? "Values changed from the chosen model.")
+            }
+        }
+
+        if element.kind == .opAmp, let name = element.model?.name, let maker = MakerModelCatalog.model(forBuiltIn: name) {
+            MakerModelSection(editor: editor, element: element, model: maker)
+        }
+
+        if element.kind == .led {
+            Section("Properties") {
+                Picker("Color", selection: Binding(
+                    get: { Int(element[param: "color"]) },
+                    set: { editor.setParameter(element.id, element.kind.params[0], to: Double($0)) }
+                )) {
+                    ForEach(LEDColor.allCases, id: \.rawValue) { color in
+                        Text(color.name).tag(color.rawValue)
+                    }
+                }
+            }
+        } else if !element.kind.params.isEmpty {
+            Section("Properties") {
+                ForEach(element.kind.params.filter { !$0.advanced }, id: \.key) { spec in
+                    let choices = inspectorChoices(element.kind, spec)
+                    if choices.isEmpty {
+                        ParameterRow(editor: editor, elementID: element.id, spec: spec, value: element[param: spec.key],
+                                     percent: isPercent(element.kind, spec))
+                    } else {
+                        Picker(inspectorName(element.kind, spec), selection: Binding(
+                            get: { element[param: spec.key] },
+                            set: { editor.setParameter(element.id, spec, to: $0) }
+                        )) {
+                            ForEach(choices, id: \.value) { choice in
+                                Text(choice.name).tag(choice.value)
+                            }
+                            if !choices.contains(where: { $0.value == element[param: spec.key] }) {
+                                Text(formatParameter(element[param: spec.key], spec)).tag(element[param: spec.key])
+                            }
+                        }
+                        // two or three settings side by side; more in a menu
+                        .pickerStyle(choices.count <= 3 ? .segmented : .menu)
+                    }
+                }
+            }
+        }
+
+        if element.kind.params.contains(where: \.advanced) {
+            // the rest of the part's SPICE model card, which a manufacturer's model sets
+            Section {
+                DisclosureGroup("SPICE Model Parameters") {
+                    ForEach(element.kind.params.filter(\.advanced), id: \.key) { spec in
+                        ParameterRow(editor: editor, elementID: element.id, spec: spec, value: element[param: spec.key])
+                    }
+                }
+            }
+        }
+
+        if element.kind == .block {
+            BlockSection(editor: editor, element: element)
+        }
+
+        if element.kind == .part {
+            PartSection(editor: editor, element: element)
+        }
+
+        if element.kind.playsClip && element[param: "input"] < 0.5 {
+            // microphones play a voice unless given a sound; the audio input and the pickup, the guitar riff
+            let voice = element.kind == .microphone || element.kind == .electretMic
+            Section("Sound") {
+                let clip = element.audio ?? (voice ? AudioClip.speech : AudioClip.guitarRiff)
+                LabeledContent(clip.name, value: String(format: "%.1f s", clip.duration))
+                Button("Choose Sound File…", systemImage: "waveform") { editor.chooseSound(for: element.id) }
+                if element.audio != nil {
+                    Button(voice ? "Use the Voice" : "Use the Guitar Riff", systemImage: voice ? "mouth" : "guitars") {
+                        editor.useGuitarRiff(for: element.id)
+                    }
+                }
+            }
+        }
+
+        if element.kind.isSwitch {
+            Section {
+                Toggle(element.kind == .footswitch ? "Effect on (pressed)" : element.kind == .jack ? "Cable plugged in" : "Closed",
+                       isOn: Binding(get: { element.closed }, set: { _ in editor.toggleSwitch(element.id) }))
+            } footer: {
+                Text("You can also click the switch on the canvas.")
+            }
+        }
+    }
+
+    /// How the part is played or programmed: its sequencer, its sketch, MIDI, and a knob moving by itself
+    @ViewBuilder private var controlTab: some View {
+        if element.kind.isKeyboard {
+            SequencerSection(editor: editor, sequence: editor.sequence)
+        }
+
+        if element.kind.isMicrocontroller {
+            MicrocontrollerSection(editor: editor, element: element)
+        }
+
+        if MIDIMapping.mappable.contains(element.kind) {
+            Section("MIDI") {
+                let learning = editor.midiLearning == EditorState.MIDITarget(part: element.id, inner: nil)
+                if let mapping = editor.circuit.midiMapping(part: element.id) {
+                    LabeledContent("Controller", value: mapping.label)
+                }
+                HStack {
+                    Button(learning ? "Move a MIDI Control…" : "MIDI Learn", systemImage: "pianokeys") {
+                        editor.learnMIDI(part: element.id)
+                    }
+                    .foregroundStyle(learning ? Color.orange : Color.primary)
+                    if editor.circuit.midiMapping(part: element.id) != nil {
+                        Button("Forget") { editor.forgetMIDI(part: element.id) }
+                    }
+                }
+            }
+        }
+
+        if element.kind == .potentiometer {
+            KnobMotionSection(editor: editor, knob: KnobID(part: element.id))
+        }
     }
 }
 
@@ -501,44 +594,54 @@ struct ParameterRow: View {
     let elementID: UUID
     let spec: ParamSpec
     let value: Double
+    /// Shown and typed as a percentage of a fraction stored from 0 to 1
+    var percent = false
     @State private var text = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            LabeledContent(spec.name) {
+        // the slider beside the field, on one row, not under it
+        LabeledContent(spec.name) {
+            HStack(spacing: 8) {
+                Slider(value: Binding(get: { position(of: value) }, set: { slide(to: $0) }), in: 0...1, onEditingChanged: { editing in
+                    if editing {
+                        editor.beginInteraction()
+                    } else {
+                        editor.endInteraction("Change \(spec.name)")
+                    }
+                })
+                .controlSize(.mini)
+                .frame(minWidth: 50, maxWidth: 110)
                 TextField(spec.name, text: $text)
                     .labelsHidden()
                     .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 120)
+                    .frame(width: 84)
                     .focused($focused)
                     .onSubmit(commit)
             }
-            Slider(value: Binding(get: { position(of: value) }, set: { slide(to: $0) }), in: 0...1, onEditingChanged: { editing in
-                if editing {
-                    editor.beginInteraction()
-                } else {
-                    editor.endInteraction("Change \(spec.name)")
-                }
-            })
-            .controlSize(.small)
         }
-        .onAppear { text = formatParameter(value, spec) }
+        .onAppear { text = format(value) }
         .onChange(of: value) { _, newValue in
-            if !focused { text = formatParameter(newValue, spec) }
+            if !focused { text = format(newValue) }
         }
         .onChange(of: focused) { _, isFocused in
             if !isFocused { commit() }
         }
     }
 
+    private func format(_ value: Double) -> String {
+        percent ? SI.trimmed(value * 100, digits: 3) + " %" : formatParameter(value, spec)
+    }
+
     private func commit() {
-        guard let parsed = SI.parse(text) else {
-            text = formatParameter(value, spec)
+        let typed = percent ? text.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespaces) : text
+        guard var parsed = SI.parse(typed) else {
+            text = format(value)
             return
         }
+        if percent { parsed /= 100 }
         if parsed != value { editor.setParameter(elementID, spec, to: parsed) }
-        text = formatParameter(parsed, spec)
+        text = format(parsed)
     }
 
     private func position(of value: Double) -> Double {
@@ -569,7 +672,7 @@ struct ParameterRow: View {
         var next = editor.circuit
         next.update(elementID) { $0[param: spec.key] = newValue }
         editor.setDuringInteraction(next)
-        text = formatParameter(newValue, spec)
+        text = format(newValue)
     }
 }
 

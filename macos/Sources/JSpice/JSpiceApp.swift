@@ -42,10 +42,18 @@ struct JSpiceApp: App {
     }
 }
 
-/// The menus, each with what belongs to it: File opens examples and imports and exports; View chooses what the window
-/// shows; Simulation runs the circuit; Circuit edits the schematic; PCB works on the board
+/// The menus, each with what belongs to it: File opens examples and imports and exports; Edit changes the selection;
+/// View chooses what the window shows; Circuit adds parts and checks the schematic; Simulation runs the circuit;
+/// Microcontroller programs its chips; PCB lays out, checks and makes the board
 struct CircuitCommands: Commands {
     @FocusedObject private var editor: EditorState?
+    /// Fabrication files written by KiCad (with a STEP model and a picture of the board), or by JSpice's own writers
+    @AppStorage("fabricateWithKiCad") private var fabricateWithKiCad = true
+
+    private func fabricate(_ maker: KiCadFabrication.Maker) {
+        let withKiCad = fabricateWithKiCad
+        editor?.pcbCommand { withKiCad ? $0.fabricate(maker) : $0.fabricateWithoutKiCad(maker) }
+    }
 
     var body: some Commands {
         // File: examples, and everything that comes in from or goes out to another program
@@ -70,21 +78,31 @@ struct CircuitCommands: Commands {
                 }
             }
             .disabled(editor == nil)
+            // grouped by what the export is for: a picture, a sound, or a file for another program
             Menu("Export") {
-                Button("Image…") { editor?.exportImage() }
-                    .keyboardShortcut("e", modifiers: [.command, .shift])
-                Button("Schematic PDF…") { editor?.exportSchematicPDF() }
-                Divider()
-                Button("Sound…") { editor?.exportSound() }
-                Button("Audio Unit…") { editor?.exportAudioUnit() }
-                Divider()
-                Button("SPICE Netlist…") { editor?.exportSpice() }
-                Button("KiCad Netlist…") { editor?.exportKiCad() }
-                Button("KiCad Schematic…") { editor?.exportKiCadSchematic() }
+                Section("Picture") {
+                    Button("Image…") { editor?.exportImage() }
+                        .keyboardShortcut("e", modifiers: [.command, .shift])
+                    Button("Schematic PDF…") { editor?.exportSchematicPDF() }
+                }
+                Section("Sound") {
+                    Button("Sound…") { editor?.exportSound() }
+                    Button("Audio Unit…") { editor?.exportAudioUnit() }
+                }
+                Section("For Other Programs") {
+                    Button("SPICE Netlist…") { editor?.exportSpice() }
+                    Button("KiCad Netlist…") { editor?.exportKiCad() }
+                    Button("KiCad Schematic…") { editor?.exportKiCadSchematic() }
+                }
             }
             .disabled(editor == nil)
         }
+        // Edit: everything that changes the selection in place, on the schematic and on the board alike
         CommandGroup(after: .pasteboard) {
+            // (KiCad's Paste Special on the board: PCBClipboard.swift)
+            Button("Paste Special…") { editor?.pcbCommand { $0.editing.pasteSpecial() } }
+                .keyboardShortcut("v", modifiers: [.command, .shift])
+                .disabled(editor?.board != .pcb)
             // (on the board, KiCad's Duplicate: PCBClipboard.swift)
             Button("Duplicate") {
                 if editor?.board == .pcb {
@@ -95,21 +113,46 @@ struct CircuitCommands: Commands {
             }
             .keyboardShortcut("d", modifiers: .command)
             .disabled(editor == nil || (editor?.board != .pcb && editor?.selection.isEmpty ?? true))
+            Divider()
+            Button("Rotate") { editor?.rotateSelection() }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(editor?.selection.isEmpty ?? true)
+            Button("Flip") { editor?.flipSelection() }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(!(editor?.canFlipSelection ?? false))
+            Divider()
+            // (KiCad's Align and Distribute and Create Array on the board: PCBArray.swift)
+            Menu("Align and Distribute") {
+                ForEach(BoardEditing.Alignment.allCases, id: \.self) { how in
+                    if how == .distributeHorizontallyCenters { Divider() }
+                    Button(how.title) { editor?.pcbCommand { $0.editing.align(how, footprints: $0.selectedFootprints) } }
+                }
+            }
+            .disabled(editor?.board != .pcb)
+            Button("Create Array…") { editor?.pcbCommand { $0.editing.openArray(footprints: $0.selectedFootprints) } }
+                .disabled(editor?.board != .pcb)
+            Button("Tidy Up") { editor?.tidyUp() }
+                .keyboardShortcut("t", modifiers: [.command, .option])
+                .disabled(editor?.circuit.elements.isEmpty ?? true)
         }
         // View: which view of the circuit, what the schematic shows, and the zoom of whichever is shown
         CommandGroup(after: .toolbar) {
-            ForEach(Array(BoardKind.allCases.enumerated()), id: \.element) { index, kind in
-                Toggle(kind.rawValue, isOn: Binding(get: { editor?.board == kind }, set: { if $0 { editor?.board = kind } }))
-                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
-                    .disabled(editor == nil)
+            Section("Show") {
+                ForEach(Array(BoardKind.allCases.enumerated()), id: \.element) { index, kind in
+                    Toggle(kind.rawValue, isOn: Binding(get: { editor?.board == kind }, set: { if $0 { editor?.board = kind } }))
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                        .disabled(editor == nil)
+                }
+            }
+            Section("On the Schematic") {
+                Toggle("Front Panel", isOn: Binding(get: { editor?.showPanel ?? false }, set: { editor?.showPanel = $0 }))
+                    .disabled(editor?.board != .schematic)
+                Toggle("Current Flow", isOn: Binding(get: { editor?.showCurrent ?? false }, set: { editor?.showCurrent = $0 }))
+                    .disabled(editor?.board != .schematic)
+                Toggle("Part Names and Values", isOn: Binding(get: { editor?.showValues ?? false }, set: { editor?.showValues = $0 }))
+                    .disabled(editor?.board != .schematic)
             }
             Divider()
-            Toggle("Front Panel", isOn: Binding(get: { editor?.showPanel ?? false }, set: { editor?.showPanel = $0 }))
-                .disabled(editor?.board != .schematic)
-            Toggle("Current Flow", isOn: Binding(get: { editor?.showCurrent ?? false }, set: { editor?.showCurrent = $0 }))
-                .disabled(editor?.board != .schematic)
-            Toggle("Part Names and Values", isOn: Binding(get: { editor?.showValues ?? false }, set: { editor?.showValues = $0 }))
-                .disabled(editor?.board != .schematic)
             Toggle("Inspector", isOn: Binding(get: { editor?.showInspector ?? false }, set: { editor?.showInspector = $0 }))
                 .keyboardShortcut("i", modifiers: [.command, .option])
                 .disabled(editor == nil)
@@ -125,6 +168,22 @@ struct CircuitCommands: Commands {
                 .disabled(editor == nil)
             Divider()
         }
+        // the menus follow the work: draw the circuit, simulate it, program its chips, make its board
+        CommandMenu("Circuit") {
+            Button("Add Part…") { editor?.showQuickAdd = true }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(editor == nil)
+            Button("New Part…") { editor?.showNewPart = true }
+                .disabled(editor == nil)
+            Button("Save as Block…") { editor?.promptSaveAsBlock() }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+                .disabled(editor?.circuit.elements.isEmpty ?? true)
+            Divider()
+            Button("Check Schematic") { editor?.checkSchematic() }
+                .disabled(editor == nil)
+            Button("Title Block…") { editor?.schematicSheet = .titleBlock }
+                .disabled(editor == nil)
+        }
         CommandMenu("Simulation") {
             Button("Run or Pause") { editor?.simulation.toggleRunning() }
                 .keyboardShortcut(.return, modifiers: .command)
@@ -139,34 +198,7 @@ struct CircuitCommands: Commands {
             }
             .disabled(editor == nil)
         }
-        CommandMenu("Circuit") {
-            Button("Add Part…") { editor?.showQuickAdd = true }
-                .keyboardShortcut("k", modifiers: .command)
-                .disabled(editor == nil)
-            Button("New Part…") { editor?.showNewPart = true }
-                .disabled(editor == nil)
-            Divider()
-            Button("Rotate") { editor?.rotateSelection() }
-                .keyboardShortcut("r", modifiers: .command)
-                .disabled(editor?.selection.isEmpty ?? true)
-            Button("Flip") { editor?.flipSelection() }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(!(editor?.canFlipSelection ?? false))
-            Button("Delete") { editor?.deleteSelection() }
-                .disabled(editor?.selection.isEmpty ?? true)
-            Divider()
-            Button("Tidy Up") { editor?.tidyUp() }
-                .keyboardShortcut("t", modifiers: [.command, .option])
-                .disabled(editor?.circuit.elements.isEmpty ?? true)
-            Button("Save as Block…") { editor?.promptSaveAsBlock() }
-                .keyboardShortcut("b", modifiers: [.command, .shift])
-                .disabled(editor?.circuit.elements.isEmpty ?? true)
-            Divider()
-            Button("Check Schematic") { editor?.checkSchematic() }
-                .disabled(editor == nil)
-            Button("Title Block…") { editor?.schematicSheet = .titleBlock }
-                .disabled(editor == nil)
-            Divider()
+        CommandMenu("Microcontroller") {
             Button("Edit Sketch…") {
                 if let chip = editor?.selectedMicrocontroller { editor?.editingSketch = chip.id }
             }
@@ -178,74 +210,52 @@ struct CircuitCommands: Commands {
             }
             .keyboardShortcut("u", modifiers: .command)
             .disabled(editor?.selectedMicrocontroller == nil)
+            Divider()
             Button("Chip Support…") { editor?.showChipSupport = true }
                 .disabled(editor == nil)
         }
+        // (showing the board is View ▸ PCB, ⌘5; editing it is in Edit)
         CommandMenu("PCB") {
-            Button(editor?.board == .pcb ? "Show Schematic" : "Show PCB") {
-                editor?.board = editor?.board == .pcb ? .schematic : .pcb
+            Section("Lay Out") {
+                Button("Update Board from Schematic") { editor?.pcbCommand { board in Task { await board.update() } } }
+                    .keyboardShortcut("u", modifiers: [.command, .option])
+                    .disabled(editor == nil)
+                Button("Edit Board in KiCad") { editor?.pcbCommand { $0.openInKiCad() } }
+                    .keyboardShortcut("k", modifiers: [.command, .option])
+                    .disabled(editor == nil)
             }
-            .keyboardShortcut("b", modifiers: [.command, .option])
-            .disabled(editor == nil)
-            Divider()
-            Button("Update Board from Schematic") { editor?.pcbCommand { board in Task { await board.update() } } }
-                .keyboardShortcut("u", modifiers: [.command, .option])
-                .disabled(editor == nil)
-            Button("Edit Board in KiCad") { editor?.pcbCommand { $0.openInKiCad() } }
-                .keyboardShortcut("k", modifiers: [.command, .option])
-                .disabled(editor == nil)
-            Divider()
-            // (KiCad's Paste Special, Create Array and Align and Distribute: PCBClipboard.swift, PCBArray.swift)
-            Button("Paste Special…") { editor?.pcbCommand { $0.editing.pasteSpecial() } }
-                .keyboardShortcut("v", modifiers: [.command, .shift])
+            Section("Check") {
+                Button("Check Design Rules") { editor?.pcbCommand { $0.checkDesignRules() } }
+                    .disabled(editor == nil)
+                Menu("Board House Limits") {
+                    ForEach(KiCadFabrication.Maker.allCases.filter { !$0.services.isEmpty }) { maker in
+                        Button(maker.title + "…") { editor?.pcbCommand { $0.limitsSheet = maker } }
+                    }
+                }
                 .disabled(editor?.board != .pcb)
-            Button("Create Array…") { editor?.pcbCommand { $0.editing.openArray(footprints: $0.selectedFootprints) } }
-                .disabled(editor?.board != .pcb)
-            Menu("Align and Distribute") {
-                ForEach(BoardEditing.Alignment.allCases, id: \.self) { how in
-                    if how == .distributeHorizontallyCenters { Divider() }
-                    Button(how.title) { editor?.pcbCommand { $0.editing.align(how, footprints: $0.selectedFootprints) } }
-                }
             }
-            .disabled(editor?.board != .pcb)
-            Divider()
-            // checking it
-            Button("Check Design Rules") { editor?.pcbCommand { $0.checkDesignRules() } }
-                .disabled(editor == nil)
-            Menu("Board House Limits") {
-                ForEach(KiCadFabrication.Maker.allCases.filter { !$0.services.isEmpty }) { maker in
-                    Button(maker.title + "…") { editor?.pcbCommand { $0.limitsSheet = maker } }
-                }
-            }
-            .disabled(editor?.board != .pcb)
-            Divider()
-            // having it made
-            Menu("Fabrication Files") {
-                ForEach(KiCadFabrication.Maker.allCases.filter { $0 != .generic }) { maker in
-                    Button(maker.title + "…") { editor?.pcbCommand { $0.fabricate(maker) } }
-                }
-                Divider()
-                Button(KiCadFabrication.Maker.generic.title + "…") { editor?.pcbCommand { $0.fabricate(.generic) } }
-                Divider()
-                // (JSpice's own writers, KiCad's brought over: the same Gerbers, drill and position files, without
-                // KiCad; a STEP model and a picture of the board need KiCad)
-                Menu("Without KiCad") {
+            Section("Have It Made") {
+                Menu("Fabrication Files") {
                     ForEach(KiCadFabrication.Maker.allCases.filter { $0 != .generic }) { maker in
-                        Button(maker.title + "…") { editor?.pcbCommand { $0.fabricateWithoutKiCad(maker) } }
+                        Button(maker.title + "…") { fabricate(maker) }
                     }
                     Divider()
-                    Button(KiCadFabrication.Maker.generic.title + "…") { editor?.pcbCommand { $0.fabricateWithoutKiCad(.generic) } }
+                    Button(KiCadFabrication.Maker.generic.title + "…") { fabricate(.generic) }
+                    Divider()
+                    // (off: JSpice's own writers, KiCad's brought over: the same Gerbers, drill and position files,
+                    // without KiCad; a STEP model and a picture of the board need KiCad)
+                    Toggle("Use KiCad", isOn: $fabricateWithKiCad)
                 }
+                .disabled(editor == nil)
+                Button("Panelize…") { editor?.pcbCommand { $0.panelSheet = true } }
+                    .disabled(editor?.board != .pcb)
             }
-            .disabled(editor == nil)
-            Button("Panelize…") { editor?.pcbCommand { $0.panelSheet = true } }
-                .disabled(editor?.board != .pcb)
-            Divider()
-            // and building it
-            Button("Parts, Stock and Prices…") { editor?.pcbCommand { $0.sourcingSheet = true } }
-                .disabled(editor?.board != .pcb)
-            Button("Hand Assembly") { editor?.pcbCommand { $0.assembly.active.toggle() } }
-                .disabled(editor?.board != .pcb)
+            Section("Build It") {
+                Button("Parts, Stock and Prices…") { editor?.pcbCommand { $0.sourcingSheet = true } }
+                    .disabled(editor?.board != .pcb)
+                Button("Hand Assembly") { editor?.pcbCommand { $0.assembly.active.toggle() } }
+                    .disabled(editor?.board != .pcb)
+            }
         }
         CommandGroup(replacing: .help) {
             Button("Keyboard Shortcuts") { editor?.showShortcuts = true }
