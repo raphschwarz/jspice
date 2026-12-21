@@ -42,9 +42,11 @@ Everything here is in the **File ▸ Import** and **File ▸ Export** menus.
 
 ## Opening an Eagle schematic
 
-**File ▸ Open** opens an Eagle schematic (`.sch`, the XML Eagle has written since version 6, Fusion's electronics
-included) as a new circuit, saved as a `.jspice` file; **File ▸ Import ▸ Eagle Schematic…** reads one into the window
-and lists what it assumed. Eagle's older binary files must be saved again from Eagle 6 or later first.
+**File ▸ Open** (or a double-click in the Finder) opens an Eagle schematic (`.sch`, the XML Eagle has written since
+version 6, Fusion's electronics included) as a new, unsaved copy named after it: saving asks where to put a `.jspice`
+file, and the `.sch` is never written. Its board, the `.brd` of the same name beside it, comes in as soon as the
+circuit is saved, linked to its parts; opening the `.brd` opens the two the same way. **File ▸ Import ▸ Eagle
+Schematic…** reads one into the window (its `.brd` too, where there is one) and lists what it assumed. Eagle's older binary files must be saved again from Eagle 6 or later first.
 
 The circuit runs as soon as it opens:
 
@@ -56,7 +58,7 @@ The circuit runs as soon as it opens:
   potentiometers, trimmers and sliders, switches, Thonkiconn-style switched jacks and voltage regulators. The maker's
   model is taken from the value or the device's name (`TL072CP`, `MCP6002`, `MMBT3904` as a 2N3904, `78L*` with its
   `05` technology as a 78L05).
-- **Values are read as Eagle writes them**: `4k7`, `3n9`, `22U`, `100nF`, `1M` (mega, never SPICE's milli), `4R7`,
+- **Values are read as Eagle writes them**: `4k7`, `3n9`, `22U`, `100nF`, `1M` (mega, never SPICE's milli), `4R7`, `10u/25V`, `100n X7R`,
   and potentiometers' tapers (`100kB` linear, `A50k` audio).
 - **Supplies come from the power flags**: each supply net whose name is a voltage (`+12V`, `-5V`, `3V3`) gets a DC
   source, unless a regulator or an op-amp already drives it. A virtual ground nothing drives (`VGND`) is held at

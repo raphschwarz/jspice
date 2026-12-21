@@ -15,7 +15,11 @@ final class EditorState: ObservableObject {
     weak var undoManager: UndoManager?
     /// Where the circuit is saved, once it is: its board goes beside it
     var fileURL: URL? {
-        didSet { if fileURL != oldValue { pcb.setFile(fileURL) } }
+        didSet {
+            guard fileURL != oldValue else { return }
+            pcb.setFile(fileURL)
+            bringInPendingBoard()
+        }
     }
     /// The schematic view, for exporting it as an image
     weak var canvas: NSView?

@@ -5,8 +5,10 @@ import KiCadKit
 /// One circuit window: library | canvas, scopes and status bar | inspector.
 struct EditorView: View {
     @ObservedObject var document: CircuitDocument
-    @StateObject private var editor: EditorState
+    @StateObject var editor: EditorState
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.newDocument) var newDocument
+    @Environment(\.dismiss) var dismiss
     /// Where the circuit is saved, once it is
     var fileURL: URL?
     /// The library: shown beside the schematic, where its parts and tools are used; put away while a board is shown,
@@ -78,12 +80,15 @@ struct EditorView: View {
         }
         .focusedSceneObject(editor)
         .onAppear {
+            // another program's file: a copy of its own in its place
+            if document.isImported, let fileURL { return openCopy(of: fileURL) }
             // (a window that opens on a board: the library put away from the start)
             if shown != .schematic { columns = .detailOnly }
             editor.undoManager = undoManager
             editor.fileURL = fileURL
             // the board looked for (or what it needs first), saved or not
             editor.pcb.setFile(fileURL)
+            if document.openedFrom != nil { showCopyOpened() }
         }
         // closing the window silences it, and lets its board go
         .onDisappear {

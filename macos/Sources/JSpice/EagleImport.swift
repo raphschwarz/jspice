@@ -22,14 +22,20 @@ extension EditorState {
             edit("Import Eagle Schematic") { $0 = imported.circuit }
             selection = []
             requestFit()
-            let parts = imported.circuit.elements.filter { ![.wire, .ground, .netLabel].contains($0.kind) }.count
+            // its board, where it sits beside it: brought in now, or as soon as the circuit is saved
+            let board = url.deletingPathExtension().appendingPathExtension("brd")
+            let hasBoard = FileManager.default.fileExists(atPath: board.path)
             let alert = NSAlert()
-            alert.messageText = "Read \(parts) parts from \(url.lastPathComponent)"
-            alert.informativeText = (imported.notes.isEmpty
-                ? "Every part has a simulation model."
-                : imported.notes.prefix(10).map { "• " + $0 }.joined(separator: "\n"))
-                + "\n\nIts board: save the circuit, then File ▸ Import ▸ Eagle Board… brings in the .brd, linked to these parts."
+            alert.messageText = "Read \(Self.partCount(imported.circuit)) parts from \(url.lastPathComponent)"
+            alert.informativeText = Self.summary(imported.notes)
+                + (hasBoard ? (fileURL == nil ? "\n\nIts board, \(board.lastPathComponent), comes in as soon as you save the circuit."
+                                              : "\n\nIts board, \(board.lastPathComponent), comes in next.")
+                            : "\n\nIts board: save the circuit, then File ▸ Import ▸ Eagle Board… brings in the .brd, linked to these parts.")
             alert.runModal()
+            if hasBoard {
+                document.pendingEagleBoard = board
+                bringInPendingBoard()
+            }
         } catch {
             let alert = NSAlert()
             alert.messageText = "That schematic can't be imported"
@@ -42,13 +48,7 @@ extension EditorState {
     /// schematic: a KiCad board beside the circuit's file, each footprint Eagle's package where Eagle has it, linked
     /// to the part it stands for, its tracks, vias, pours and outline Eagle's
     func importEagleBoard() {
-        func tell(_ title: String, _ text: String) {
-            let alert = NSAlert()
-            alert.messageText = title
-            alert.informativeText = text
-            alert.runModal()
-        }
-        guard let boardFile = pcb.boardFile else {
+        guard pcb.boardFile != nil else {
             tell("Save the circuit first", "Its board is kept beside its file: save it, then import Eagle's board.")
             return
         }
@@ -56,6 +56,12 @@ extension EditorState {
         panel.allowedContentTypes = [.eagleBoard, .xml]
         panel.message = "Choose the Eagle board (.brd) of this schematic: its parts are linked to the schematic's, its tracks, vias and pours kept"
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        importEagleBoard(from: url)
+    }
+
+    /// Makes the Eagle board at `url` the circuit's board, beside the circuit's file (which it needs)
+    func importEagleBoard(from url: URL) {
+        guard let boardFile = pcb.boardFile else { return }
         if FileManager.default.fileExists(atPath: boardFile.path) {
             let alert = NSAlert()
             alert.messageText = "Replace \(boardFile.lastPathComponent) with Eagle's board?"
@@ -79,5 +85,30 @@ extension EditorState {
         } catch {
             tell("That board can't be imported", "\(error)")
         }
+    }
+
+    /// Eagle's board waiting for the circuit to be saved (opened with its schematic): brought in once it is
+    func bringInPendingBoard() {
+        guard fileURL != nil, let url = document.pendingEagleBoard else { return }
+        document.pendingEagleBoard = nil
+        // (after the save that gave the circuit its file has finished)
+        DispatchQueue.main.async { self.importEagleBoard(from: url) }
+    }
+
+    private func tell(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.runModal()
+    }
+
+    /// The parts of an imported circuit, as its summary counts them
+    static func partCount(_ circuit: Circuit) -> Int {
+        circuit.elements.filter { ![.wire, .ground, .netLabel, .dcVoltage].contains($0.kind) }.count
+    }
+
+    /// What an import left out or assumed, as a list for an alert
+    static func summary(_ notes: [String]) -> String {
+        notes.isEmpty ? "Every part has a simulation model." : notes.prefix(10).map { "• " + $0 }.joined(separator: "\n")
     }
 }
