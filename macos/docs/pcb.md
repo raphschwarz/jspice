@@ -1,6 +1,6 @@
 # Printed circuit boards
 
-JSpice takes a circuit from schematic and simulation to a board a board house can make. The **PCB** view (⌥⌘B) is
+JSpice takes a circuit from schematic and simulation to a board a board house can make. The **PCB** view (⌘5) is
 the circuit's printed circuit board: a [KiCad](https://www.kicad.org) project beside the circuit's file, made from
 the schematic, placed, routed and checked in JSpice's own board editor, and kept in step with the schematic both
 ways, as Eagle and Fusion keep theirs.
@@ -27,7 +27,7 @@ KiCad itself (10 or later) is still used for some things:
 | Place, route, drag, draw, pour and fill zones, add teardrops, tune lengths, the checks made as you edit, the net inspector, the 3D view | Nothing more: this is JSpice's own code. Two exceptions: a board with one of the few things JSpice's filler does not fill yet has its zones filled by KiCad's command line, and the 3D view has `kicad-cli` turn footprints' STEP and IGES models into triangles. |
 | **Edit in KiCad**, the live link, cross-probing | KiCad's PCB editor open on the board, with KiCad's API on. |
 | **PCB ▸ Check Design Rules** (KiCad's full check) | `kicad-cli`. |
-| **PCB ▸ Fabrication Files** | `kicad-cli`; or, with **Use KiCad** turned off, JSpice's own writers, which make no STEP model and no picture of the board. |
+| **PCB ▸ Fabrication Files** | `kicad-cli`; or, with **Without KiCad**, JSpice's own writers, which make no STEP model and no picture of the board. |
 | **Circuit ▸ Check Schematic** | Nothing: the electrical rules check is brought over too. |
 | **File ▸ Export ▸ KiCad Schematic…** | Nothing; KiCad's stock symbols are used where its libraries are installed. |
 | **File ▸ Export ▸ Schematic PDF…** | `kicad-cli` plots it where KiCad is installed; otherwise the canvas's drawing is printed. |

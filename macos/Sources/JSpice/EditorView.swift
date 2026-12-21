@@ -216,13 +216,13 @@ struct EditorToolbar: ToolbarContent {
                 Button {
                     editor.pcbCommand { $0.openInKiCad() }
                 } label: {
-                    Label("Edit in KiCad", systemImage: "arrow.up.forward.app").labelStyle(.titleAndIcon)
+                    Label("Edit in KiCad", systemImage: "square.and.pencil").labelStyle(.titleAndIcon)
                 }
                 .help("Open the board in KiCad's PCB editor (⌥⌘K)")
                 Button {
                     editor.pcbCommand { $0.checkDesignRules() }
                 } label: {
-                    Label("Check Rules", systemImage: "checkmark.seal").labelStyle(.titleAndIcon)
+                    Label("Check Rules", systemImage: "checklist").labelStyle(.titleAndIcon)
                 }
                 .help("Check the board against its design rules")
             } else {

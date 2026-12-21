@@ -62,8 +62,8 @@ struct ElementInspector: View {
     let element: Element
     @State private var name = ""
     @FocusState private var nameFocused: Bool
-    /// The tab chosen for this part; until one is, Board on the PCB view and Values elsewhere
-    @State private var chosenTab: InspectorTab?
+    /// The tab chosen, for this part and the next; until one is, Board on the PCB view and Values elsewhere
+    private var chosenTab: InspectorTab? { editor.inspectorTab }
 
     private var hasValues: Bool {
         let kind = element.kind
@@ -107,7 +107,7 @@ struct ElementInspector: View {
 
             if tabs.count > 1 {
                 Section {
-                    Picker("Show", selection: Binding(get: { shownTab ?? .values }, set: { chosenTab = $0 })) {
+                    Picker("Show", selection: Binding(get: { shownTab ?? .values }, set: { editor.inspectorTab = $0 })) {
                         ForEach(tabs) { tab in
                             Text(tab.rawValue).tag(tab)
                         }

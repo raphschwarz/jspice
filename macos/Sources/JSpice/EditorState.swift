@@ -42,13 +42,19 @@ final class EditorState: ObservableObject {
     @Published var showValues = true
     @Published var showCurrent = true
     @Published var showInspector = true
+    /// The inspector tab last chosen (Values, Control, Board), kept from one selected part to the next so that going
+    /// through the pots on the Control tab stays on it; nil until one is chosen
+    @Published var inspectorTab: InspectorTab?
     /// The front panel of knobs and switches below the schematic
     @Published var showPanel = true
     /// View ▸ Zoom on the PCB view: counted up for each command, with its factor (nil: fit the board)
     @Published var pcbZoomSerial = 0
     var pcbZoomFactor: CGFloat?
     /// What the window shows: the schematic, or the circuit as built on a breadboard or stripboard
-    @Published var board: BoardKind = .schematic
+    @Published var board: BoardKind = .schematic {
+        // (the inspector opens on the tab that suits the view: Board on the PCB, Values elsewhere)
+        didSet { if board != oldValue { inspectorTab = nil } }
+    }
     /// The quick-add palette (⌘K or /): type a part's name to place it
     @Published var showQuickAdd = false
     /// The keyboard shortcuts sheet (⌘/ or ?)

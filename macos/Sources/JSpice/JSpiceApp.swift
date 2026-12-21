@@ -47,11 +47,9 @@ struct JSpiceApp: App {
 /// Microcontroller programs its chips; PCB lays out, checks and makes the board
 struct CircuitCommands: Commands {
     @FocusedObject private var editor: EditorState?
-    /// Fabrication files written by KiCad (with a STEP model and a picture of the board), or by JSpice's own writers
-    @AppStorage("fabricateWithKiCad") private var fabricateWithKiCad = true
 
-    private func fabricate(_ maker: KiCadFabrication.Maker) {
-        let withKiCad = fabricateWithKiCad
+    /// Fabrication files written by KiCad (with a STEP model and a picture of the board), or by JSpice's own writers
+    private func fabricate(_ maker: KiCadFabrication.Maker, withKiCad: Bool) {
         editor?.pcbCommand { withKiCad ? $0.fabricate(maker) : $0.fabricateWithoutKiCad(maker) }
     }
 
@@ -114,12 +112,26 @@ struct CircuitCommands: Commands {
             .keyboardShortcut("d", modifiers: .command)
             .disabled(editor == nil || (editor?.board != .pcb && editor?.selection.isEmpty ?? true))
             Divider()
-            Button("Rotate") { editor?.rotateSelection() }
-                .keyboardShortcut("r", modifiers: .command)
-                .disabled(editor?.selection.isEmpty ?? true)
-            Button("Flip") { editor?.flipSelection() }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(!(editor?.canFlipSelection ?? false))
+            // (on the board, its footprints turned or put on the other side, as R and F do there; the schematic's
+            // symbols stay as they are)
+            Button("Rotate") {
+                if editor?.board == .pcb {
+                    editor?.pcbCommand { $0.editing.rotate($0.selectedFootprints) }
+                } else {
+                    editor?.rotateSelection()
+                }
+            }
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(editor == nil || (editor?.board != .pcb && editor?.selection.isEmpty ?? true))
+            Button(editor?.board == .pcb ? "Flip to Other Side" : "Flip") {
+                if editor?.board == .pcb {
+                    editor?.pcbCommand { $0.editing.flip($0.selectedFootprints) }
+                } else {
+                    editor?.flipSelection()
+                }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(editor == nil || (editor?.board != .pcb && !(editor?.canFlipSelection ?? false)))
             Divider()
             // (KiCad's Align and Distribute and Create Array on the board: PCBArray.swift)
             Menu("Align and Distribute") {
@@ -235,16 +247,24 @@ struct CircuitCommands: Commands {
                 .disabled(editor?.board != .pcb)
             }
             Section("Have It Made") {
+                // (as the board's own Fabrication Files button has them: a choice made each time, not a setting kept
+                // out of sight that changes what every later export writes)
                 Menu("Fabrication Files") {
                     ForEach(KiCadFabrication.Maker.allCases.filter { $0 != .generic }) { maker in
-                        Button(maker.title + "…") { fabricate(maker) }
+                        Button(maker.title + "…") { fabricate(maker, withKiCad: true) }
                     }
                     Divider()
-                    Button(KiCadFabrication.Maker.generic.title + "…") { fabricate(.generic) }
+                    Button(KiCadFabrication.Maker.generic.title + "…") { fabricate(.generic, withKiCad: true) }
                     Divider()
-                    // (off: JSpice's own writers, KiCad's brought over: the same Gerbers, drill and position files,
-                    // without KiCad; a STEP model and a picture of the board need KiCad)
-                    Toggle("Use KiCad", isOn: $fabricateWithKiCad)
+                    // (JSpice's own writers, KiCad's brought over: the same Gerbers, drill and position files, without
+                    // KiCad; a STEP model and a picture of the board need KiCad)
+                    Menu("Without KiCad") {
+                        ForEach(KiCadFabrication.Maker.allCases.filter { $0 != .generic }) { maker in
+                            Button(maker.title + "…") { fabricate(maker, withKiCad: false) }
+                        }
+                        Divider()
+                        Button(KiCadFabrication.Maker.generic.title + "…") { fabricate(.generic, withKiCad: false) }
+                    }
                 }
                 .disabled(editor == nil)
                 Button("Panelize…") { editor?.pcbCommand { $0.panelSheet = true } }
