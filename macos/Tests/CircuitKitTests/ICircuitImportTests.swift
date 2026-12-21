@@ -6,7 +6,7 @@ final class ICircuitImportTests: XCTestCase {
 
     private func parts(_ body: String) throws -> (parts: [NetlistPart], warnings: [String]) {
         let (circuit, warnings) = try ICircuitImport.circuit(from: header + body)
-        return (Netlist.netlist(from: circuit), warnings)
+        return (NetlistExtractor.netlist(from: circuit), warnings)
     }
 
     private func part(_ parts: [NetlistPart], _ kind: ElementKind, where test: (NetlistPart) -> Bool = { _ in true }) throws -> NetlistPart {
@@ -98,7 +98,7 @@ final class ICircuitImportTests: XCTestCase {
         220 384 384 384 320 0 inverting%20buffer
         R 160 608 160 544 0 1 50 2 0 0 0.5
         """)
-        let parts = Netlist.netlist(from: circuit)
+        let parts = NetlistExtractor.netlist(from: circuit)
         let dc = try part(parts, .dcVoltage)
         let square = try part(parts, .squareVoltage)
         let sine = try part(parts, .acVoltage)
@@ -126,8 +126,26 @@ final class ICircuitImportTests: XCTestCase {
         """)
         XCTAssertEqual(circuit.elements.filter { $0.kind == .resistor }.count, 1)
         XCTAssertTrue(warnings.contains("2 two-way switches left out: JSpice has no such part"), "\(warnings)")
-        XCTAssertTrue(warnings.contains("1 text label left out"), "\(warnings)")
+        XCTAssertFalse(warnings.contains { $0.contains("text") }, "\(warnings)")
         XCTAssertTrue(warnings.contains("Variable source made a sine wave"), "\(warnings)")
+    }
+
+    /// Text labels become notes with their words, spaces and pluses decoded, and their size
+    func testTextBecomesNotes() throws {
+        let (circuit, warnings) = try ICircuitImport.circuit(from: header + """
+        r 0 0 64 0 0 1000
+        x 3936 1568 3968 1568 8 20 inver%20seX%2Binverse%20Y
+        x 4640 1120 4672 1120 8 39 dome
+        """)
+        XCTAssertTrue(warnings.isEmpty, "\(warnings)")
+        let notes = circuit.elements.filter { $0.kind == .text }
+        XCTAssertEqual(notes.map(\.name).sorted(), ["dome", "inver seX+inverse Y"])
+        XCTAssertTrue(notes.allSatisfy { $0.posts.isEmpty })
+        let big = try XCTUnwrap(notes.first { $0.name == "dome" })
+        let small = try XCTUnwrap(notes.first { $0.name != "dome" })
+        XCTAssertGreaterThan(big[param: "size"], small[param: "size"])
+        // notes are not parts: the netlist has only the resistor
+        XCTAssertEqual(NetlistExtractor.netlist(from: circuit).count, 1)
     }
 
     /// Triangle and sawtooth sources keep their shape, and their phase: iCircuit's start a cycle at their lowest
@@ -176,7 +194,7 @@ final class ICircuitImportTests: XCTestCase {
         XCTAssertEqual(warnings, [])
         let block = try XCTUnwrap(circuit.elements.first { $0.kind == .block })
         XCTAssertEqual(block.block?.terminalNames.sorted(), ["CLK", "J", "K", "Q", "QB"])
-        let parts = Netlist.netlist(from: circuit)
+        let parts = NetlistExtractor.netlist(from: circuit)
         let flipFlop = try XCTUnwrap(parts.first { $0.kind == .block })
         func end(_ ohms: Double, _ terminal: String) -> String? {
             parts.first { $0.kind == .resistor && $0.params["resistance"] == ohms }?.connections[terminal]
@@ -200,7 +218,10 @@ final class ICircuitImportTests: XCTestCase {
         R 352 768 288 768 0 2 100 2.5 2.5 0 0.5
         w 352 768 448 768 0
         220 544 736 608 736 0 Q
+        x 448 640 480 640 8 20 toggles%20at%20each%20fall
         """)
+        // (a note in the circuit changes nothing in the simulation)
+        XCTAssertTrue(circuit.elements.contains { $0.kind == .text })
         let simulator = Simulator(circuit: circuit, timeStep: 1e-4)
         let label = try XCTUnwrap(circuit.elements.firstIndex { $0.kind == .netLabel && $0.name == "Q" })
         // the clock (100 Hz) falls at 5 ms, 15 ms, 25 ms…: Q settles to opposite levels between successive falls

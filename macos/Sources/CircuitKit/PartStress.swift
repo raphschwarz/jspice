@@ -44,7 +44,7 @@ public struct PartStress: Sendable {
     /// The parts whose readings mean something on their own: not wires, labels, instruments or blocks, nor the sources,
     /// which deliver power rather than take it
     static func watched(_ kind: ElementKind) -> Bool {
-        ![.wire, .ground, .netLabel, .port, .block, .probe, .ammeter, .loopProbe, .currentSource].contains(kind)
+        ![.wire, .ground, .netLabel, .text, .port, .block, .probe, .ammeter, .loopProbe, .currentSource].contains(kind)
             && !kind.isSwitch && !kind.isVoltageSource
     }
 

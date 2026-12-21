@@ -730,7 +730,7 @@ public enum Breadboard {
                 plan.twoLead.append(part)
             case .npn, .pnp, .njfet, .pjfet, .nmos, .pmos, .potentiometer, .vactrol:
                 plan.inline.append(part)
-            case .wire, .ground, .netLabel, .port, .block, .probe:
+            case .wire, .ground, .netLabel, .text, .port, .block, .probe:
                 break
             case .part:
                 // a part without a model: on the board with its own footprint (PCBNetlistBuilder), not on a breadboard

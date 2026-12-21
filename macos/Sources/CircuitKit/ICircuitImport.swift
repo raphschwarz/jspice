@@ -115,7 +115,6 @@ public enum ICircuitImport {
     struct Reader {
         var circuit = Circuit()
         var skipped: [String: Int] = [:]
-        var textCount = 0
         var approximations: [String] = []
         var outputNames: Set<String> = []
         /// Per element line of the file, in order (as scopes count them, from 0): the element made of it
@@ -135,7 +134,6 @@ public enum ICircuitImport {
                 let plural = name.hasSuffix("ch") || name.hasSuffix("s") ? name + "es" : name + "s"
                 list.append("\(count) \(count == 1 ? name : plural) left out: JSpice has no such part")
             }
-            if textCount > 0 { list.append("\(textCount) text label\(textCount == 1 ? "" : "s") left out") }
             return list
         }
 
@@ -221,12 +219,27 @@ public enum ICircuitImport {
                 outputNames.insert(name)
                 netLabel(name, line)
             case "x":
-                textCount += 1
+                note(line)
             case "156":
                 jkFlipFlop(line)
             default:
                 skip(Self.partName(type))
             }
+        }
+
+        /// A text label becomes a note. Its size is a font size in the file's pixels; flag 1 centres it on its point.
+        mutating func note(_ line: Line) {
+            let words = line.text(from: 1)
+            guard !words.isEmpty else { return }
+            let fontPixels = max(line.value(0, default: 24), 1)
+            // a note of size 1 is drawn 0.7 grid units high
+            let size = min(max(fontPixels / ICircuitImport.pixelsPerUnit / 0.7, 0.5), 4)
+            var a = line.p1.grid
+            if line.flags & 1 != 0 {
+                let longest = words.components(separatedBy: .newlines).map(\.count).max() ?? 0
+                a = a + GridPoint(-Int((Double(longest) * 0.55 * 0.7 * size / 2).rounded()), 0)
+            }
+            circuit.add(Element(kind: .text, name: words, a: a, b: a + GridPoint(1, 0), params: ["size": size]))
         }
 
         static func partName(_ type: String) -> String {
@@ -524,7 +537,7 @@ public enum ICircuitImport {
                 let element = circuit.elements[index]
                 var target = element.id
                 switch element.kind {
-                case .ground, .block:
+                case .ground, .block, .text:
                     // (a block's voltage reads nothing: its pins' nets are what to watch)
                     continue
                 case .wire:

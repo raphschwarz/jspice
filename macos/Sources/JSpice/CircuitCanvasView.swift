@@ -188,7 +188,7 @@ final class CircuitCanvasView: NSView {
                 }
                 style.memristorState = simulator.memristorState(index)
             }
-            if element.kind == .probe { style.fill = palette.text }
+            if element.kind == .probe || element.kind == .text { style.fill = palette.text }
 
             if editor.selection.contains(element.id) || editor.hovered == element.id {
                 let highlight = editor.selection.contains(element.id) ? accent.withAlpha(0.35) : accent.withAlpha(0.15)
@@ -376,7 +376,7 @@ final class CircuitCanvasView: NSView {
         var bodies: [(id: UUID, rect: CGRect)] = []
         // grid points taken by each part's terminals and ends, to see what arches over an amplifier
         var taken: [GridPoint: Int] = [:]
-        for element in circuit.elements where element.kind != .wire && element.kind != .netLabel {
+        for element in circuit.elements where element.kind != .wire && element.kind != .netLabel && element.kind != .text {
             let extent = element.extentPoints
             guard let first = extent.first else { continue }
             var (minX, maxX, minY, maxY) = (first.x, first.x, first.y, first.y)
@@ -398,7 +398,7 @@ final class CircuitCanvasView: NSView {
         }
         var placed: [CGRect] = []
         for (index, element) in circuit.elements.enumerated() {
-            guard element.kind != .wire, element.kind != .ground, element.kind != .netLabel else { continue }
+            guard element.kind != .wire, element.kind != .ground, element.kind != .netLabel, element.kind != .text else { continue }
             // instruments always show their reading
             let isProbe = element.kind == .probe || element.kind == .ammeter
             guard editor.showValues || isProbe else { continue }
@@ -512,7 +512,7 @@ final class CircuitCanvasView: NSView {
             ctx.restoreGState()
             return
         }
-        guard let element = selected.first, element.kind != .ground else { return }
+        guard let element = selected.first, element.kind != .ground, element.kind != .text else { return }
         // round handles on the two ends that set the part's length and direction
         let r = max(3.5, unit * 0.22)
         for point in [element.a, element.b] {
@@ -589,7 +589,8 @@ final class CircuitCanvasView: NSView {
 
     /// An end of the selected element close to `point`
     private func endpoint(at point: CGPoint) -> (id: UUID, isA: Bool)? {
-        guard editor.selection.count == 1, let element = editor.selectedElement, element.kind != .ground, element.kind != .netLabel else { return nil }
+        guard editor.selection.count == 1, let element = editor.selectedElement, element.kind != .ground, element.kind != .netLabel,
+              element.kind != .text else { return nil }
         let tolerance = max(6, unit * 0.35)
         if hypot(point.x - screen(element.b).x, point.y - screen(element.b).y) < tolerance { return (element.id, false) }
         if hypot(point.x - screen(element.a).x, point.y - screen(element.a).y) < tolerance { return (element.id, true) }
@@ -606,6 +607,8 @@ final class CircuitCanvasView: NSView {
             element.block = editor.blockToPlace
             element.name = editor.blockToPlace?.name ?? ""
         }
+        // a new note says so, ready to be written over in the inspector
+        if kind == .text { element.name = "Text" }
         if kind == .part, let part = editor.partToPlace {
             // the next unit of a package that is not whole yet (U1B after U1A), else a new package
             let next = editor.circuit.nextUnit(of: part)
@@ -1037,7 +1040,7 @@ func scopeQuantities(for kind: ElementKind) -> [Quantity] {
     case .memristor: return [.voltage, .current, .resistance, .power]
     case .wire, .toggleSwitch, .pushButton, .ammeter, .loopProbe: return [.current]
     case .probe, .netLabel, .speaker, .vuMeter, .electretMic, .pickup: return [.voltage]
-    case .ground, .atmega328p, .atmega2560, .attiny85, .rp2040, .stm32f405, .stm32f373, .stm32f103, .flipFlop, .decadeCounter, .binaryCounter, .shiftRegister, .shiftIn, .ledDriver, .analogMux,
+    case .ground, .text, .atmega328p, .atmega2560, .attiny85, .rp2040, .stm32f405, .stm32f373, .stm32f103, .flipFlop, .decadeCounter, .binaryCounter, .shiftRegister, .shiftIn, .ledDriver, .analogMux,
          .analogSelector, .pll, .dac, .dualDac, .spiAdc, .i2cDac, .i2sDac, .codec, .cvDac, .microphone, .instrumentationAmp, .lineReceiver, .lineDriver, .audioPowerAmp, .compander, .balancedModulator, .mixerOscillator, .tappedTransformer, .functionGenerator, .nortonAmp, .bbdClock, .multiTapDelay, .effectsProcessor, .reverbBrick, .analogEngine, .footswitch, .jack, .regulator,
          .toneControl, .barGraphDriver, .balancedCable: return []
     case .levelDetector, .springReverb, .agcPreamp: return [.voltage]

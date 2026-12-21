@@ -2343,7 +2343,7 @@ public final class Simulator {
         if node < topology.nodeCount {
             var parts: [String] = []
             for i in topology.elementNodes.indices where topology.elementNodes[i].contains(node)
-                && i < kinds.count && ![.wire, .ground, .netLabel].contains(kinds[i]) {
+                && i < kinds.count && ![.wire, .ground, .netLabel, .text].contains(kinds[i]) {
                 if parts.count == 5 {
                     parts.append("…")
                     break

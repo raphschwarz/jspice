@@ -1109,7 +1109,7 @@ public enum SpiceNetlist {
                 let sub = subcircuit(block)
                 let pins = block.terminalNames.map { n($0) }.joined(separator: " ")
                 lines.append("X_\(device("X", name)) \(pins) \(sub)")
-            case .wire, .ground, .netLabel, .port, .probe, .speaker, .vuMeter:
+            case .wire, .ground, .netLabel, .text, .port, .probe, .speaker, .vuMeter:
                 break
             default:
                 lines.append("* \(name): a \(part.kind.displayName) has no SPICE equivalent here, left out")

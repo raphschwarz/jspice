@@ -53,7 +53,7 @@ struct ElementInspector: View {
                         .renderingMode(.template)
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 2) {
-                        if element.kind == .wire || element.kind == .ground {
+                        if element.kind == .wire || element.kind == .ground || element.kind == .text {
                             Text(element.kind.displayName).font(.headline)
                         } else {
                             TextField("Name", text: $name)
@@ -74,9 +74,22 @@ struct ElementInspector: View {
                 }
             }
 
+            if element.kind == .text {
+                Section("Words") {
+                    // a note's words are its name: several lines, kept when the editor loses focus
+                    TextEditor(text: $name)
+                        .font(.body)
+                        .frame(minHeight: 90)
+                        .focused($nameFocused)
+                        .onChange(of: nameFocused) { _, focused in
+                            if !focused && name != element.name { editor.setNote(element.id, to: name) }
+                        }
+                }
+            }
+
             // in the PCB view the part's footprint and place on the board come first; what it does in the
             // simulation follows, as in the schematic
-            if editor.board == .pcb {
+            if editor.board == .pcb && element.kind != .text {
                 PCBPartSection(editor: editor, board: editor.pcb, element: element)
             }
 
@@ -210,11 +223,11 @@ struct ElementInspector: View {
                 }
             }
 
-            if editor.board != .pcb {
+            if editor.board != .pcb && element.kind != .text {
                 PCBPartSection(editor: editor, board: editor.pcb, element: element)
             }
 
-            if element.kind != .ground {
+            if element.kind != .ground && element.kind != .text {
                 Section("Measurements") {
                     LiveReadings(simulation: editor.simulation, elementID: element.id)
                 }
@@ -254,6 +267,8 @@ struct ElementInspector: View {
             }
         }
         .formStyle(.grouped)
+        // a note's words are kept when another part is chosen too
+        .onDisappear { if element.kind == .text && name != element.name { editor.setNote(element.id, to: name) } }
         .onAppear { name = element.name }
         .onChange(of: element.name) { _, newName in name = newName }
     }

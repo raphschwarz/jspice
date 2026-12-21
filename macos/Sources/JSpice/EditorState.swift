@@ -1007,6 +1007,13 @@ final class EditorState: ObservableObject {
         edit("Rename") { $0.update(id) { $0.name = trimmed } }
     }
 
+    /// Sets a text note's words: several lines, kept as written apart from blank lines at either end
+    func setNote(_ id: UUID, to words: String) {
+        let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, circuit[id]?.name != trimmed else { return }
+        edit("Edit Text") { $0.update(id) { $0.name = trimmed } }
+    }
+
     func addScope(_ id: UUID, _ quantity: Quantity, plot: ScopePlot = .time) {
         edit("Add Scope") { $0.scopes.append(ScopeSpec(elementID: id, quantity: quantity, plot: plot)) }
     }
