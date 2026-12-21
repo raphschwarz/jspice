@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import CircuitKit
 import KiCadKit
 
@@ -84,6 +85,7 @@ struct EditorView: View {
             editor.fileURL = fileURL
             // the board looked for (or what it needs first), saved or not
             editor.pcb.setFile(fileURL)
+            showImportWarnings()
         }
         // closing the window silences it, and lets its board go
         .onDisappear {
@@ -143,6 +145,23 @@ struct EditorView: View {
                 }
             }
             .animation(.easeOut(duration: 0.12), value: editor.showQuickAdd)
+    }
+
+    /// An iCircuit file just opened: the whole drawing in view, and what converting it left out
+    private func showImportWarnings() {
+        guard document.isImported else { return }
+        editor.requestFit()
+        let warnings = document.importWarnings
+        document.importWarnings = []
+        guard !warnings.isEmpty else { return }
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "Converted from iCircuit"
+            alert.informativeText = "Some of the file was left out or changed:\n\n"
+                + warnings.prefix(12).map { "• " + $0 }.joined(separator: "\n") + (warnings.count > 12 ? "\n…" : "")
+                + "\n\nSaving writes a JSpice file; the iCircuit file is left as it is."
+            alert.runModal()
+        }
     }
 }
 

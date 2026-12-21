@@ -435,6 +435,34 @@ final class EditorState: ObservableObject {
         }
     }
 
+    /// Replaces the circuit with an iCircuit file's, its drawing kept (File ▸ Import ▸ iCircuit Circuit). Opening the
+    /// file (File ▸ Open, or a double-click) converts it into a window of its own.
+    func importICircuit() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.iCircuit, .plainText]
+        panel.message = "Choose an iCircuit file: its parts and wiring are drawn as they were"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+            let (imported, warnings) = try ICircuitImport.circuit(from: text)
+            edit("Import iCircuit") { $0 = imported }
+            selection = []
+            requestFit()
+            if !warnings.isEmpty {
+                let alert = NSAlert()
+                alert.messageText = "Some of the file was left out or changed"
+                alert.informativeText = warnings.prefix(12).map { "• " + $0 }.joined(separator: "\n") + (warnings.count > 12 ? "\n…" : "")
+                alert.runModal()
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "That file can't be imported"
+            alert.informativeText = "\(error)"
+            alert.runModal()
+        }
+    }
+
     /// Imports a subcircuit of a maker's model file into the block library with the file's provenance (File ▸ Import
     /// Maker's Model); an op-amp's (five pins, in a model's usual order) figures are measured, to be set beside its
     /// datasheet's

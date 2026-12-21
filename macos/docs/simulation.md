@@ -304,6 +304,10 @@ JSpice is a real Mac document app:
 
 - one window per circuit;
 - open and save as `.jspice` files, with autosave;
+- open iCircuit files (`.icircuit`, or the Falstad simulator's text files) as they are drawn, converted to a JSpice
+  circuit: saving writes a `.jspice` file and leaves the iCircuit file alone. **File ▸ Import ▸ iCircuit Circuit…**
+  brings one into the window open. Parts JSpice has no counterpart for (flip-flops, two-way switches, transformers),
+  text, and scopes are left out, and named when the file opens;
 - undo and redo for every edit;
 - copy and paste;
 - export the schematic as PNG or PDF (**File ▸ Export ▸ Image…**, ⇧⌘E);
