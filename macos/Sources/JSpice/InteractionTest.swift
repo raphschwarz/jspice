@@ -131,6 +131,20 @@ enum InteractionTest {
         await undoLast()
         check(elements(.wire).count == 2 && elements(.resistor).count == 1, "undo removes the part and rejoins the wire")
 
+        // a part laid along a wire is put in series: the wire is cut where the part sits
+        editor.tool = .resistor
+        await drag(GridPoint(4, 1), GridPoint(4, 3))
+        editor.tool = nil
+        let cutWires = elements(.wire).map { Set([$0.a, $0.b]) }
+        check(cutWires.count == 3 && cutWires.contains([GridPoint(4, 0), GridPoint(4, 1)]) && cutWires.contains([GridPoint(4, 3), GridPoint(4, 4)])
+                && !cutWires.contains { $0.contains(GridPoint(4, 1)) && $0.contains(GridPoint(4, 3)) },
+              "a part placed along a wire cuts the wire and sits in series")
+        await pause(0.6)
+        let seriesCurrent = index(of: resistorID).map { editor.simulation.simulator.current($0) } ?? 0
+        check(abs(seriesCurrent - 0.0025) < 1e-6, "the part in series carries the current: 5 V across 2 kΩ gives 2.5 mA (got \(SI.format(seriesCurrent, unit: "A")))")
+        await undoLast()
+        check(elements(.wire).count == 2 && elements(.resistor).count == 1, "undo takes the part out and mends the wire")
+
         // turning a potentiometer is live, not an undo step
         editor.tool = .potentiometer
         await drag(GridPoint(8, 0), GridPoint(12, 0))
