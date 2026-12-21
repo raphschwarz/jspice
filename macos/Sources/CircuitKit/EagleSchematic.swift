@@ -140,6 +140,8 @@ public enum EagleSchematic {
         var prefix: String
         var gates: [Gate]
         var devices: [String: Device]
+        /// Whether its parts take a value of their own (a resistor's); if not, their value is the device's name
+        var userValue = false
     }
 
     struct Library {
@@ -239,7 +241,8 @@ public enum EagleSchematic {
                         let deviceName = device["name"] ?? ""
                         devices[deviceName] = Device(name: deviceName, package: device["package"], connects: connects)
                     }
-                    sets[set["name"] ?? ""] = DeviceSet(name: set["name"] ?? "", prefix: set["prefix"] ?? "", gates: gates, devices: devices)
+                    sets[set["name"] ?? ""] = DeviceSet(name: set["name"] ?? "", prefix: set["prefix"] ?? "", gates: gates, devices: devices,
+                                                       userValue: set["uservalue"] == "yes")
                 }
                 libraries[Self.libraryKey(name, library["urn"])] = Library(name: name, symbols: symbols, deviceSets: sets)
             }
@@ -620,6 +623,16 @@ public enum EagleSchematic {
             return .generic
         }
 
+        /// The value Eagle shows for a part: its own, or (where its device set takes none) the device's name, the
+        /// set's with its technology for * (or after it) and its package variant for ? (or after it): "78L05F"
+        static func shownValue(_ part: Part, _ set: DeviceSet) -> String {
+            if let value = part.value { return value }
+            guard !set.userValue else { return "" }
+            var name = set.name.contains("*") ? set.name.replacingOccurrences(of: "*", with: part.technology) : set.name + part.technology
+            name = name.contains("?") ? name.replacingOccurrences(of: "?", with: part.device) : name + part.device
+            return name
+        }
+
         func modelNames(_ part: Part, _ set: DeviceSet) -> [String] {
             [part.value ?? "", set.name.replacingOccurrences(of: "*", with: part.technology), part.deviceSet + part.device,
              set.name.replacingOccurrences(of: "*", with: "")]
@@ -825,7 +838,7 @@ public enum EagleSchematic {
                 if !rest.isEmpty { addPins(rest, of: part, set: set, gate: gate, place: place, footprint: footprint, sheet: instance.sheet) }
             }
             built.append(Built(part: netlistPart, places: places, sheet: instance.sheet, reference: part.name, unit: unit - 1,
-                               pads: pads, footprint: footprint, value: value, offBoard: pads == nil))
+                               pads: pads, footprint: footprint, value: Builder.shownValue(part, set), offBoard: pads == nil))
         }
 
         /// Pins of a gate that its JSpice part has no terminals for (an op-amp's supply pins drawn with one of its
@@ -889,7 +902,7 @@ public enum EagleSchematic {
             if name.isEmpty { name = part.name }
             var symbol = KiCadSymbol(name: name)
             symbol[field: "Reference"] = set.prefix.isEmpty ? String(part.name.prefix { $0.isLetter }) : set.prefix
-            symbol[field: "Value"] = part.value ?? name
+            symbol[field: "Value"] = Builder.shownValue(part, set)
             symbol[field: "Description"] = "Eagle: \(library?.name ?? "") \(set.name) \(part.device)" + (device?.package.map { ", package \($0)" } ?? "")
             if let package = device?.package { symbol[field: "Footprint"] = EagleSchematic.footprintID(library: library?.name ?? "", package: package) }
             symbol.unitCount = max(set.gates.count, 1)
@@ -1142,8 +1155,12 @@ public enum EagleSchematic {
                 guard let pads = b.pads else { continue }
                 design.pads[id] = pads
                 if let footprint = b.footprint { design.footprints[id] = footprint }
-            // Eagle's value on its board ("TL072CP", "10K"), as the part's there
-            if b.part.kind != .part, !b.value.isEmpty { design.values[id] = b.value }
+                // Eagle's value on its board ("TL072CP", "10K", "TL072_SMD", or none), as the part's there while its
+                // resistance, capacitance or inductance is the one it came with (one JSpice took for an unread value too)
+                if b.part.kind != .part, let element = circuit.elements.first(where: { $0.id == b.part.id }) {
+                    let quantity = PCBNetlistBuilder.valueQuantities[element.kind].flatMap { element.params[$0] }
+                    design.values[id] = PCBDesign.ForeignValue(text: b.value, quantity: quantity)
+                }
                 if (unitCounts[b.reference] ?? 1) > 1 { design.units[id] = PCBDesign.Unit(package: b.reference, unit: b.unit) }
             }
             circuit.pcb = design

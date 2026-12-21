@@ -38,8 +38,16 @@ public struct PCBDesign: Codable, Hashable, Sendable {
     /// JSpice would package it
     public var pads: [String: [String: [String]]] = [:]
     /// The value that program's board gives such a part ("TL072CP", "10K"), by the part's id: its value on the board
-    /// too, as long as it still says what the part is (a resistance, a capacitance, an inductance as it reads)
-    public var values: [String: String] = [:]
+    /// too, as long as its resistance, capacitance or inductance is the one it came with
+    public var values: [String: ForeignValue] = [:]
+
+    public struct ForeignValue: Codable, Hashable, Sendable {
+        public var text: String
+        /// The part's resistance, capacitance or inductance when it was given `text` (nil: none, or none of its own)
+        public var quantity: Double?
+
+        public init(text: String, quantity: Double?) { (self.text, self.quantity) = (text, quantity) }
+    }
     /// Each electrolytic's + terminal ("a" or "b") as its board has it, by the part's id: settled by the circuit's resting
     /// voltages when it first goes on the board, then kept, so that a change elsewhere that moves those voltages (an
     /// oscillator's, which rest nowhere for long) never turns it round under its tracks
@@ -98,7 +106,7 @@ public struct PCBDesign: Codable, Hashable, Sendable {
         ratings = try c.decodeIfPresent([String: Double].self, forKey: .ratings) ?? [:]
         synced = try c.decodeIfPresent([String: Synced].self, forKey: .synced) ?? [:]
         pads = try c.decodeIfPresent([String: [String: [String]]].self, forKey: .pads) ?? [:]
-        values = try c.decodeIfPresent([String: String].self, forKey: .values) ?? [:]
+        values = try c.decodeIfPresent([String: ForeignValue].self, forKey: .values) ?? [:]
     }
 }
 
@@ -180,16 +188,17 @@ public enum PCBNetlistBuilder {
         "Connector_PinHeader_2.54mm:PinHeader_1x" + String(format: "%02d", max(1, pins)) + "_P2.54mm_Vertical"
     }
 
-    /// A modelled part's value on a foreign package: the other program's (`given`, "TL072CP", "10K") while it still
-    /// reads as the part's own (a resistor's resistance changed here takes JSpice's), else its resistance,
-    /// capacitance or inductance, a pot's with its taper, else what it is
-    static func foreignValue(_ part: NetlistPart, given: String? = nil) -> String {
-        if let given, !given.isEmpty {
-            let quantities: [ElementKind: String] = [.resistor: "resistance", .capacitor: "capacitance", .inductor: "inductance",
-                                                     .potentiometer: "resistance"]
-            guard let quantity = quantities[part.kind] else { return given }
-            let read = part.kind == .potentiometer ? EagleSchematic.potentiometer(given)?.resistance : EagleSchematic.number(given)
-            if let read, let own = part.params[quantity], abs(read - own) <= 1e-9 * max(abs(own), 1e-15) { return given }
+    /// The parameter a part's value says (a resistor's resistance)
+    static let valueQuantities: [ElementKind: String] = [.resistor: "resistance", .capacitor: "capacitance", .inductor: "inductance",
+                                                         .potentiometer: "resistance"]
+
+    /// A modelled part's value on a foreign package: the other program's (`given`: "TL072CP", "10K", or none) while
+    /// the part's resistance, capacitance or inductance is the one it came with, else its own, a pot's with its taper,
+    /// else what it is
+    static func foreignValue(_ part: NetlistPart, given: PCBDesign.ForeignValue? = nil) -> String {
+        if let given {
+            guard let quantity = valueQuantities[part.kind] else { return given.text }
+            if given.quantity == part.params[quantity] { return given.text }
         }
         switch part.kind {
         case .resistor: return compact(part.params["resistance"] ?? 0)

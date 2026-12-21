@@ -118,6 +118,12 @@ final class EagleSchematicTests: XCTestCase {
         let u1 = try XCTUnwrap(board.first { $0.reference == "U1" })
         XCTAssertEqual(u1.footprint, "Eagle_test:SO8")
         XCTAssertEqual(u1.value, "TL072CP")
+        // Eagle's own text for a value ("10K", not "10k"), until the part's resistance is changed here
+        XCTAssertEqual(board.first { $0.reference == "R2" }?.value, "10K")
+        var changed = circuit
+        let r2 = try XCTUnwrap(changed.elements.firstIndex { $0.name == "R2" })
+        changed.elements[r2].params["resistance"] = 22e3
+        XCTAssertEqual(PCBNetlistBuilder.netlist(changed).netlist.components.first { $0.reference == "R2" }?.value, "22k")
         // the supply pins of the gate left off the sheet, on the nets of their names, as Eagle joins them
         XCTAssertEqual(eagle["U1"]?["8"], "V+")
         XCTAssertEqual(eagle["U1"]?["4"], "V-")
