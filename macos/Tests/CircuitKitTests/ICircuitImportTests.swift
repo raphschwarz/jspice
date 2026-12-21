@@ -119,16 +119,116 @@ final class ICircuitImportTests: XCTestCase {
     func testWhatIsLeftOutIsNamed() throws {
         let (circuit, warnings) = try ICircuitImport.circuit(from: header + """
         r 0 0 64 0 0 1000
-        156 448 736 448 800 0
-        156 640 736 640 800 0
+        S 448 736 448 800 0 1 false 0 2
+        S 640 736 640 800 0 1 false 0 2
         x 1024 896 1952 1696 9 20 X
-        v 0 64 0 0 0 3 10 5 0 0 0.5
-        o 0 0 0 0 1 1 5 1 -5 5 E1.2 0
+        v 0 64 0 0 0 7 10 5 0 0 0.5
         """)
         XCTAssertEqual(circuit.elements.filter { $0.kind == .resistor }.count, 1)
-        XCTAssertTrue(warnings.contains("2 JK flip-flops left out: JSpice has no such part"), "\(warnings)")
+        XCTAssertTrue(warnings.contains("2 two-way switches left out: JSpice has no such part"), "\(warnings)")
         XCTAssertTrue(warnings.contains("1 text label left out"), "\(warnings)")
-        XCTAssertTrue(warnings.contains("Triangle source made a sine wave"), "\(warnings)")
+        XCTAssertTrue(warnings.contains("Variable source made a sine wave"), "\(warnings)")
+    }
+
+    /// Triangle and sawtooth sources keep their shape, and their phase: iCircuit's start a cycle at their lowest
+    func testTriangleAndSawtoothSources() throws {
+        let (circuit, warnings) = try ICircuitImport.circuit(from: header + """
+        v 0 64 0 0 0 3 10 5 0 0 0.5
+        g 0 64 0 128 0
+        v 128 64 128 0 0 4 10 5 1 0 0.5
+        g 128 64 128 128 0
+        """)
+        XCTAssertEqual(warnings, [])
+        let sources = circuit.elements.filter { $0.kind == .acVoltage }
+        XCTAssertEqual(sources.map { $0[param: "shape"] }, [1, 2])
+        for source in sources {
+            // at t = 0, at its lowest
+            let angle = source[param: "phase"] * .pi / 180
+            XCTAssertEqual(source[param: "offset"] + source[param: "amplitude"] * Simulator.wave(Int(source[param: "shape"]), at: angle),
+                           source[param: "offset"] - source[param: "amplitude"], accuracy: 1e-9)
+        }
+        let simulator = Simulator(circuit: circuit, timeStep: 1e-4)
+        simulator.step()
+        let triangle = try XCTUnwrap(circuit.elements.firstIndex { $0[param: "shape"] == 1 })
+        XCTAssertEqual(simulator.voltageAcross(triangle), -5, accuracy: 0.05)
+    }
+
+    func testWaveShapes() {
+        XCTAssertEqual(Simulator.wave(1, at: 0), 0, accuracy: 1e-12)
+        XCTAssertEqual(Simulator.wave(1, at: .pi / 2), 1, accuracy: 1e-12)
+        XCTAssertEqual(Simulator.wave(1, at: 3 * .pi / 2), -1, accuracy: 1e-12)
+        XCTAssertEqual(Simulator.wave(2, at: 0), 0, accuracy: 1e-12)
+        XCTAssertEqual(Simulator.wave(2, at: .pi / 2), 0.5, accuracy: 1e-12)
+        XCTAssertEqual(Simulator.wave(2, at: 1.5 * .pi), -0.5, accuracy: 1e-12)
+        XCTAssertEqual(Simulator.wave(0, at: .pi / 2), 1, accuracy: 1e-12)
+    }
+
+    /// A JK flip-flop becomes a block, its five pins wired to where iCircuit had them
+    func testJKFlipFlopBecomesABlock() throws {
+        let (circuit, warnings) = try ICircuitImport.circuit(from: header + """
+        156 448 736 448 800 0
+        r 352 736 448 736 0 1001
+        r 352 768 448 768 0 1002
+        r 352 800 448 800 0 1003
+        r 544 736 640 736 0 1004
+        r 544 800 640 800 0 1005
+        """)
+        XCTAssertEqual(warnings, [])
+        let block = try XCTUnwrap(circuit.elements.first { $0.kind == .block })
+        XCTAssertEqual(block.block?.terminalNames.sorted(), ["CLK", "J", "K", "Q", "QB"])
+        let parts = Netlist.netlist(from: circuit)
+        let flipFlop = try XCTUnwrap(parts.first { $0.kind == .block })
+        func end(_ ohms: Double, _ terminal: String) -> String? {
+            parts.first { $0.kind == .resistor && $0.params["resistance"] == ohms }?.connections[terminal]
+        }
+        XCTAssertEqual(flipFlop.connections["J"], end(1001, "b"))
+        XCTAssertEqual(flipFlop.connections["CLK"], end(1002, "b"))
+        XCTAssertEqual(flipFlop.connections["K"], end(1003, "b"))
+        XCTAssertEqual(flipFlop.connections["Q"], end(1004, "a"))
+        XCTAssertEqual(flipFlop.connections["QB"], end(1005, "a"))
+        XCTAssertEqual(Set(["J", "CLK", "K", "Q", "QB"].compactMap { flipFlop.connections[$0] }).count, 5)
+    }
+
+    /// Toggling: J and K high, Q changes on each falling edge of the clock
+    func testJKFlipFlopToggles() throws {
+        let (circuit, _) = try ICircuitImport.circuit(from: header + """
+        156 448 736 448 800 0
+        R 352 736 288 736 0 0 40 5 0 0 0.5
+        R 352 800 288 800 0 0 40 5 0 0 0.5
+        w 352 736 448 736 0
+        w 352 800 448 800 0
+        R 352 768 288 768 0 2 100 2.5 2.5 0 0.5
+        w 352 768 448 768 0
+        220 544 736 608 736 0 Q
+        """)
+        let simulator = Simulator(circuit: circuit, timeStep: 1e-4)
+        let label = try XCTUnwrap(circuit.elements.firstIndex { $0.kind == .netLabel && $0.name == "Q" })
+        // the clock (100 Hz) falls at 5 ms, 15 ms, 25 ms…: Q settles to opposite levels between successive falls
+        var levels: [Double] = []
+        for k in 1...4 {
+            while simulator.time < Double(k) * 0.01 + 0.004 { simulator.step() }
+            levels.append(simulator.voltageAcross(label))
+        }
+        for (x, y) in zip(levels, levels.dropFirst()) { XCTAssertGreaterThan(abs(x - y), 2.5, "\(levels)") }
+    }
+
+    /// Each trace of a scope becomes a scope: on the part, or on a label at the free end of a wire
+    func testScopes() throws {
+        let (circuit, _) = try ICircuitImport.circuit(from: header + """
+        r 0 0 64 0 0 1000
+        w 64 0 128 0 0
+        g 0 0 0 64 0
+        o 0 0 0 0 1 1 5 1 -5 5 E0.2 0 E1.2 1 E2.2 2
+        """)
+        XCTAssertEqual(circuit.scopes.count, 2)
+        let resistor = try XCTUnwrap(circuit.elements.first { $0.kind == .resistor })
+        XCTAssertEqual(circuit.scopes.first?.elementID, resistor.id)
+        let label = try XCTUnwrap(circuit.elements.first { $0.kind == .netLabel })
+        XCTAssertEqual(label.name, "Scope 1")
+        XCTAssertEqual(circuit.scopes.last?.elementID, label.id)
+        // at the wire's free end, not where it meets the resistor
+        let wire = try XCTUnwrap(circuit.elements.first { $0.kind == .wire })
+        XCTAssertEqual(label.a, wire.b)
     }
 
     func testRecognisesTheFormat() {

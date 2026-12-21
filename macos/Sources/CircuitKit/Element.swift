@@ -921,6 +921,7 @@ extension ElementKind {
                 ParamSpec("frequency", "Frequency", unit: "Hz", default: 50, range: 0.01...1_000_000),
                 ParamSpec("offset", "DC offset", unit: "V", default: 0, range: -24...24, log: false),
                 ParamSpec("phase", "Phase", unit: "°", default: 0, range: 0...360, log: false),
+                .choice("shape", "Waveform", ["Sine", "Triangle", "Sawtooth"]),
             ]
         case .squareVoltage:
             return [

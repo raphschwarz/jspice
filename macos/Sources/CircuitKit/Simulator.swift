@@ -3288,13 +3288,32 @@ public final class Simulator {
         }
     }
 
+    /// An AC source's waveform at `angle` (radians), between −1 and 1: a sine, or a triangle or a rising sawtooth
+    /// with the same phase as the sine (rising through 0 at angle 0)
+    public static func wave(_ shape: Int, at angle: Double) -> Double {
+        switch shape {
+        case 1:
+            // 0 at 0, 1 at π/2, −1 at 3π/2
+            let x = (angle / (2 * .pi) + 0.25).truncatingRemainder(dividingBy: 1)
+            let cycle = x < 0 ? x + 1 : x
+            return cycle < 0.5 ? 4 * cycle - 1 : 3 - 4 * cycle
+        case 2:
+            // 0 at 0, rising to 1 at π, then down to −1
+            let x = (angle / (2 * .pi) + 0.5).truncatingRemainder(dividingBy: 1)
+            return 2 * (x < 0 ? x + 1 : x) - 1
+        default:
+            return sin(angle)
+        }
+    }
+
     func sourceVoltage(_ i: Int, at t: Double) -> Double {
         let c = constants[i]
         switch kinds[i] {
         case .dcVoltage:
             return c.value
         case .acVoltage:
-            return c.offset + c.amplitude * sin(2 * .pi * c.frequency * t + c.phase)
+            let angle = 2 * .pi * c.frequency * t + c.phase
+            return c.offset + c.amplitude * Simulator.wave(c.shape, at: angle)
         case .squareVoltage:
             let cycle = (t * c.frequency).truncatingRemainder(dividingBy: 1)
             return cycle < c.duty ? c.high : c.low
@@ -3530,8 +3549,9 @@ public final class Simulator {
     struct Constants {
         /// Capacitance, inductance, a current source's current, a DC source's voltage or a Zener's breakdown voltage
         var value = 0.0
-        // AC and square-wave sources (phase in radians)
+        // AC and square-wave sources (phase in radians; an AC source's shape: 0 sine, 1 triangle, 2 sawtooth)
         var amplitude = 0.0, frequency = 0.0, phase = 0.0, duty = 0.0, high = 0.0, low = 0.0
+        var shape = 0
         // op-amps, and the AC source's offset (slew rate in V/s)
         var offset = 0.0, gain = 1.0, limit = 1.0, gbw = 0.0, slew = 0.0
         // junctions: diodes and LEDs, an OTA's bias input
@@ -3595,6 +3615,7 @@ public final class Simulator {
             c.amplitude = p("amplitude")
             c.frequency = p("frequency")
             c.phase = p("phase") * .pi / 180
+            c.shape = Int(Simulator.choice(p("shape"), 0...2))
         case .squareVoltage:
             c.frequency = p("frequency")
             c.duty = p("duty")

@@ -8,7 +8,9 @@ import Foundation
 /// four-unit one. Where a JSpice part's pins don't fall where iCircuit's did (an op-amp's inputs are one unit either
 /// side of its axis here, two there), short wires join them, so every connection of the file is made.
 ///
-/// Parts with no JSpice counterpart are left out and named in the warnings; so are text, scopes and settings.
+/// Scopes become JSpice scopes: on the part iCircuit watched, or, for a wire, on a net label put at its end. A JK
+/// flip-flop becomes a block of a D flip-flop and NAND gates. Parts with no JSpice counterpart are left out and named
+/// in the warnings; so is text.
 public enum ICircuitImport {
     public enum ImportError: Error, CustomStringConvertible {
         case notICircuit
@@ -51,6 +53,7 @@ public enum ICircuitImport {
             reader.read(type: type, tokens: tokens, label: label)
         }
         guard reader.circuit.elements.contains(where: { $0.kind != .wire }) else { throw ImportError.empty }
+        reader.addScopes()
         reader.moveToOrigin()
         return (reader.circuit, reader.warnings)
     }
@@ -113,9 +116,13 @@ public enum ICircuitImport {
         var circuit = Circuit()
         var skipped: [String: Int] = [:]
         var textCount = 0
-        var scopeCount = 0
         var approximations: [String] = []
         var outputNames: Set<String> = []
+        /// Per element line of the file, in order (as scopes count them, from 0): the element made of it
+        var fileElements: [UUID?] = []
+        /// The element lines scopes watch
+        var scopedLines: [Int] = []
+        var jkBlocks: [Int: BlockDefinition] = [:]
 
         var warnings: [String] {
             var list: [String] = []
@@ -125,10 +132,10 @@ public enum ICircuitImport {
                 list.append(count == 1 ? note : "\(count) × " + note)
             }
             for (name, count) in skipped.sorted(by: { $0.key < $1.key }) {
-                list.append("\(count) \(name)\(count == 1 ? "" : "s") left out: JSpice has no such part")
+                let plural = name.hasSuffix("ch") || name.hasSuffix("s") ? name + "es" : name + "s"
+                list.append("\(count) \(count == 1 ? name : plural) left out: JSpice has no such part")
             }
             if textCount > 0 { list.append("\(textCount) text label\(textCount == 1 ? "" : "s") left out") }
-            if scopeCount > 0 { list.append("\(scopeCount) scope\(scopeCount == 1 ? "" : "s") left out: add scopes to the parts you want to watch") }
             return list
         }
 
@@ -137,9 +144,16 @@ public enum ICircuitImport {
         mutating func read(type: String, tokens: [String], label: String?) {
             switch type {
             case "$", ">", "%", "?", "h", "!", "B", "#", "&": return
-            case "o": scopeCount += 1; return
+            case "o":
+                // "E<line>.<value> <colour>" for each trace
+                for token in tokens where token.hasPrefix("E") {
+                    if let line = Int(token.dropFirst().split(separator: ".").first ?? "") { scopedLines.append(line) }
+                }
+                return
             default: break
             }
+            let before = circuit.elements.count
+            defer { fileElements.append(circuit.elements.count > before ? circuit.elements[before].id : nil) }
             guard tokens.count >= 6, let x1 = Double(tokens[1]), let y1 = Double(tokens[2]), let x2 = Double(tokens[3]),
                   let y2 = Double(tokens[4]) else {
                 approximations.append("A line that couldn't be read was left out: \(tokens.joined(separator: " ").prefix(40))")
@@ -208,6 +222,8 @@ public enum ICircuitImport {
                 netLabel(name, line)
             case "x":
                 textCount += 1
+            case "156":
+                jkFlipFlop(line)
             default:
                 skip(Self.partName(type))
             }
@@ -223,7 +239,6 @@ public enum ICircuitImport {
             case "M": return "logic output"
             case "A": return "antenna"
             case "155": return "D flip-flop"
-            case "156": return "JK flip-flop"
             case "157": return "seven-segment display"
             case "159", "160": return "analog switch"
             case "163", "164": return "counter"
@@ -309,13 +324,20 @@ public enum ICircuitImport {
                 kind = .noiseVoltage
                 params = ["amplitude": peak]
             default:
-                if waveform != 1 {
-                    let names = [3: "Triangle", 4: "Sawtooth", 7: "Variable"]
-                    approximations.append("\(names[waveform] ?? "Waveform \(waveform)") source made a sine wave")
+                // iCircuit's triangle starts a cycle at its lowest, its sawtooth at its lowest and rising: JSpice's
+                // start through 0, rising, as its sine does (a quarter and a half of a cycle on)
+                var shape = 0.0, shift = 0.0
+                switch waveform {
+                case 1: break
+                case 3: (shape, shift) = (1, 270)
+                case 4: (shape, shift) = (2, 180)
+                default:
+                    approximations.append("\(waveform == 7 ? "Variable" : "Waveform \(waveform)") source made a sine wave")
                 }
+                let degrees = (phase * 180 / .pi + shift).truncatingRemainder(dividingBy: 360)
                 kind = .acVoltage
-                params = ["amplitude": peak, "frequency": frequency, "offset": bias,
-                          "phase": (phase * 180 / .pi).truncatingRemainder(dividingBy: 360)]
+                params = ["amplitude": peak, "frequency": frequency, "offset": bias, "phase": degrees < 0 ? degrees + 360 : degrees]
+                if shape > 0 { params["shape"] = shape }
             }
             if rail {
                 // a rail is a source from ground to its one terminal, p1; its label points toward p2
@@ -416,6 +438,121 @@ public enum ICircuitImport {
             add(.wire, posts[0], line.p1.grid)
             add(.wire, posts[1], line.p1.grid)
             add(.wire, posts[2], line.p2.grid)
+        }
+
+        // MARK: - JK flip-flops
+
+        /// A JK flip-flop as iCircuit draws it: J, CLK and K down its left side two grid steps apart, Q and Q̄ (and R
+        /// between them) down its right, six units across. JSpice has a D flip-flop (a CD4013), so it becomes a block of
+        /// one and NAND gates: D = J·Q̄ + K̄·Q, clocked on the falling edge as iCircuit's is (unless set to the rising).
+        mutating func jkFlipFlop(_ line: Line) {
+            let hasReset = line.flags & 2 != 0
+            let risingEdge = line.flags & 4 != 0
+            let invertReset = line.flags & 8 != 0
+            let variant = (hasReset ? 1 : 0) | (risingEdge ? 2 : 0) | (invertReset ? 4 : 0)
+            let supply = line.value(1, default: 5) > 0.5 ? line.value(1, default: 5) : 5
+            let definition: BlockDefinition
+            if let made = jkBlocks[variant] {
+                definition = made
+            } else {
+                guard let made = Self.jkBlock(reset: hasReset, risingEdge: risingEdge, invertReset: invertReset, supply: supply) else {
+                    skip("JK flip-flop")
+                    return
+                }
+                definition = made
+                jkBlocks[variant] = made
+            }
+            if line.flags & ~0xE != 0 { approximations.append("A turned or mirrored JK flip-flop was drawn upright") }
+            let x = line.p1.grid.x, y = line.p1.grid.y
+            var block = Element(kind: .block, name: "", a: GridPoint(x + 4, y), b: GridPoint(x + 4, y + definition.chipPackage.length))
+            block.block = definition
+            circuit.add(block)
+            // where iCircuit had each pin
+            var targets = ["J": GridPoint(x, y), "CLK": GridPoint(x, y + 2), "K": GridPoint(x, y + 4),
+                           "Q": GridPoint(x + 6, y), "QB": GridPoint(x + 6, y + 4)]
+            if hasReset { targets["R"] = GridPoint(x + 6, y + 2) }
+            // each pin wired out to a column of its own (odd, off iCircuit's grid, so it meets nothing else), along
+            // to its row and in to where it was
+            var left = 0, right = 0
+            for (name, post) in zip(definition.terminalNames, block.posts) {
+                guard let target = targets[name] else { continue }
+                let onLeft = post.x < x + 4
+                let column = onLeft ? x - 1 - 2 * left : x + 9 + 2 * right
+                if onLeft { left += 1 } else { right += 1 }
+                add(.wire, post, GridPoint(column, post.y))
+                add(.wire, GridPoint(column, post.y), GridPoint(column, target.y))
+                add(.wire, GridPoint(column, target.y), target)
+            }
+        }
+
+        static func jkBlock(reset: Bool, risingEdge: Bool, invertReset: Bool, supply: Double) -> BlockDefinition? {
+            let logic: [String: Double] = ["supply": supply]
+            func nand(_ name: String, _ x: String, _ y: String, _ out: String) -> NetlistPart {
+                NetlistPart(kind: .logicGate, name: name, params: logic.merging(["function": 0]) { $1 },
+                            connections: ["in1": x, "in2": y, "out": out])
+            }
+            func port(_ name: String, right: Bool) -> NetlistPart {
+                NetlistPart(kind: .port, name: name, params: ["side": right ? 2 : 1], connections: ["net": name])
+            }
+            var parts = [port("J", right: false), port("CLK", right: false), port("K", right: false),
+                         port("Q", right: true), port("QB", right: true)]
+            if reset { parts.append(port("R", right: true)) }
+            let clock = risingEdge ? "CLK" : "CLKB"
+            if !risingEdge { parts.append(nand("U1", "CLK", "CLK", "CLKB")) }
+            parts += [nand("U2", "K", "K", "KB"), nand("U3", "J", "QB", "SET"), nand("U4", "KB", "Q", "HOLD"),
+                      nand("U5", "SET", "HOLD", "D")]
+            var resetNet = "GND"
+            if reset {
+                resetNet = invertReset ? "RB" : "R"
+                if invertReset { parts.append(nand("U6", "R", "R", "RB")) }
+            }
+            parts.append(NetlistPart(kind: .flipFlop, name: "FF", params: logic,
+                                     connections: ["d": "D", "clock": clock, "set": "GND", "reset": resetNet, "q": "Q", "qbar": "QB"]))
+            guard let inner = try? SchematicLayout.layout(parts) else { return nil }
+            return inner.asBlock(named: "JK flip-flop")
+        }
+
+        // MARK: - Scopes
+
+        /// A scope on each part a trace of iCircuit's watched; on a wire, a net label at its end is watched
+        mutating func addScopes() {
+            var labelCount = 0
+            var watched: Set<UUID> = []
+            for line in scopedLines {
+                guard line >= 0, line < fileElements.count, let id = fileElements[line],
+                      let index = circuit.elements.firstIndex(where: { $0.id == id }) else { continue }
+                let element = circuit.elements[index]
+                var target = element.id
+                switch element.kind {
+                case .ground, .block:
+                    // (a block's voltage reads nothing: its pins' nets are what to watch)
+                    continue
+                case .wire:
+                    // the end with a label already, or else the end fewest things meet (an output lead's free end)
+                    let ends = [element.b, element.a]
+                    if let label = circuit.elements.first(where: { $0.kind == .netLabel && ends.contains($0.a) }) {
+                        target = label.id
+                    } else {
+                        func meeting(_ p: GridPoint) -> Int { circuit.elements.filter { $0.posts.contains(p) }.count }
+                        let end = meeting(element.a) < meeting(element.b) ? element.a : element.b
+                        let other = end == element.a ? element.b : element.a
+                        let outward = GridPoint((end.x - other.x).signum(), (end.y - other.y).signum())
+                        labelCount += 1
+                        var name = "Scope \(labelCount)"
+                        while circuit.elements.contains(where: { $0.kind == .netLabel && $0.name == name }) {
+                            labelCount += 1
+                            name = "Scope \(labelCount)"
+                        }
+                        target = circuit.add(Element(kind: .netLabel, name: name, a: end,
+                                                     b: end + (outward == .zero ? GridPoint(0, -1) : outward)))
+                    }
+                default:
+                    break
+                }
+                if watched.insert(target).inserted {
+                    circuit.scopes.append(ScopeSpec(elementID: target, quantity: .voltage))
+                }
+            }
         }
 
         // MARK: -

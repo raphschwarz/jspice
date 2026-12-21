@@ -437,9 +437,12 @@ enum SymbolRenderer {
                 let wave: [(CGFloat, CGFloat)] = [(-0.45, 0.25), (-0.25, 0.25), (-0.25, -0.25), (0.25, -0.25), (0.25, 0.25), (0.45, 0.25)]
                 glyph.addLines(between: wave.map { CGPoint(x: mid.x + $0.0 * u, y: mid.y + $0.1 * u) })
             } else if kind == .acVoltage {
+                let raw = element[param: "shape"]
+                let shape = raw.isFinite ? min(max(Int(raw.rounded()), 0), 2) : 0
                 for i in 0...24 {
                     let t = CGFloat(i) / 24
-                    let point = CGPoint(x: mid.x - 0.5 * u + t * u, y: mid.y - 0.28 * u * sin(2 * .pi * t))
+                    let level = shape == 0 ? sin(2 * .pi * t) : CGFloat(Simulator.wave(shape, at: 2 * .pi * Double(t)))
+                    let point = CGPoint(x: mid.x - 0.5 * u + t * u, y: mid.y - 0.28 * u * level)
                     if i == 0 { glyph.move(to: point) } else { glyph.addLine(to: point) }
                 }
             } else {
