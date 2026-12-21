@@ -29,7 +29,8 @@ through from the keyboard.
 - Click to place the part, or drag to set its length and direction.
 - While placing, a ghost of the part follows the pointer and a pill says what you are placing.
 - Parts connect where their ends meet.
-- A part dropped onto the middle of a wire joins it with a T-junction. Wires that merely cross stay apart.
+- A part dropped onto the middle of a wire joins it with a T-junction. A part laid along a wire, both ends on it, is put
+  in series: the wire under it is cut away. Wires that merely cross stay apart.
 - Wires stretch when you move the parts they connect.
 
 ### Editing

@@ -318,6 +318,7 @@ struct ShortcutsSheet: View {
             ("Click / drag", "Place the chosen part / set its length and direction"),
             ("Drag a part", "Move it; wires attached to it stretch"),
             ("Drag an end", "Resize or turn the selected part"),
+            ("Drop on a wire", "Along it: the wire is cut and the part goes in series"),
         ]),
         ("Editing", [
             ("⌘Z  ⇧⌘Z", "Undo, redo"),

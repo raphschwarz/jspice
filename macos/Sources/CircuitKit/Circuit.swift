@@ -241,7 +241,9 @@ public struct Circuit: Codable, Hashable, Sendable {
     }
 
     /// Connects the terminals of the given elements to wires they land on: a wire that has one of those terminals in its
-    /// middle (not at an end) is split there, making a T-junction. Wires that only cross stay unconnected.
+    /// middle (not at an end) is split there, making a T-junction. Wires that only cross stay unconnected. A part laid
+    /// along a wire, two of its terminals on it, is put in the wire's path: the stretch of wire between those terminals,
+    /// which would short the part, is cut out.
     public mutating func connectTerminals(of ids: Set<UUID>) {
         var points = Set<GridPoint>()
         for element in elements where ids.contains(element.id) {
@@ -249,6 +251,8 @@ public struct Circuit: Codable, Hashable, Sendable {
         }
         guard !points.isEmpty else { return }
         var result: [Element] = []
+        // the pieces of the wires split here
+        var pieces = Set<UUID>()
         for element in elements {
             guard element.kind == .wire else {
                 result.append(element)
@@ -268,10 +272,29 @@ public struct Circuit: Codable, Hashable, Sendable {
                 piece.a = start
                 piece.b = point
                 result.append(piece)
+                pieces.insert(piece.id)
                 start = point
             }
         }
         elements = result
+        cutWiresShorting(ids, pieces: pieces)
+    }
+
+    /// Removes the pieces of split wires that run straight from one terminal of a given part to another of its terminals,
+    /// leaving the part in series where the wire was. A piece that something else touches along the way stays.
+    private mutating func cutWiresShorting(_ ids: Set<UUID>, pieces: Set<UUID>) {
+        guard !pieces.isEmpty else { return }
+        let parts = elements.filter { ids.contains($0.id) && $0.kind != .wire }.map { Set($0.posts) }.filter { $0.count > 1 }
+        guard !parts.isEmpty else { return }
+        var cut = Set<UUID>()
+        for wire in elements where pieces.contains(wire.id) {
+            guard parts.contains(where: { $0.contains(wire.a) && $0.contains(wire.b) }) else { continue }
+            let touched = elements.contains { other in
+                other.id != wire.id && (other.kind == .wire ? [other.a, other.b] : other.posts).contains { Self.lies($0, on: wire.a, wire.b) }
+            }
+            if !touched { cut.insert(wire.id) }
+        }
+        elements.removeAll { cut.contains($0.id) }
     }
 
     static func lies(_ p: GridPoint, on a: GridPoint, _ b: GridPoint) -> Bool {

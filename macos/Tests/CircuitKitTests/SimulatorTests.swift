@@ -494,6 +494,31 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(crossing.elements.filter { $0.kind == .wire }.count, 1)
     }
 
+    func testPartAlongAWireIsPutInSeries() {
+        var circuit = Circuit()
+        circuit.add(Element(kind: .wire, a: GridPoint(0, 0), b: GridPoint(8, 0)))
+        let resistor = circuit.add(Element(kind: .resistor, a: GridPoint(2, 0), b: GridPoint(6, 0)))
+        circuit.connectTerminals(of: [resistor])
+        var wires = circuit.elements.filter { $0.kind == .wire }.map { Set([$0.a, $0.b]) }
+        XCTAssertEqual(wires.count, 2)
+        XCTAssertTrue(wires.contains([GridPoint(0, 0), GridPoint(2, 0)]))
+        XCTAssertTrue(wires.contains([GridPoint(6, 0), GridPoint(8, 0)]))
+        // one end on the wire's end: the wire under the part goes, the rest stays
+        var atEnd = Circuit()
+        atEnd.add(Element(kind: .wire, a: GridPoint(0, 0), b: GridPoint(8, 0)))
+        let flush = atEnd.add(Element(kind: .resistor, a: GridPoint(0, 0), b: GridPoint(4, 0)))
+        atEnd.connectTerminals(of: [flush])
+        wires = atEnd.elements.filter { $0.kind == .wire }.map { Set([$0.a, $0.b]) }
+        XCTAssertEqual(wires, [[GridPoint(4, 0), GridPoint(8, 0)]])
+        // a wire that already ended under the part was drawn there on purpose: it stays
+        var touched = Circuit()
+        touched.add(Element(kind: .wire, a: GridPoint(0, 0), b: GridPoint(8, 0)))
+        touched.add(Element(kind: .wire, a: GridPoint(4, 0), b: GridPoint(4, 4)))
+        let over = touched.add(Element(kind: .resistor, a: GridPoint(2, 0), b: GridPoint(6, 0)))
+        touched.connectTerminals(of: [over])
+        XCTAssertEqual(touched.elements.filter { $0.kind == .wire }.count, 4)
+    }
+
     func testFlipMirrorsATransistor() {
         var circuit = Circuit()
         let id = circuit.add(Element(kind: .npn, a: GridPoint(0, 0), b: GridPoint(2, 0)))
