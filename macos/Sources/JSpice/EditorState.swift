@@ -237,6 +237,17 @@ final class EditorState: ObservableObject {
         edit("Flip") { $0.flip(ids) }
     }
 
+    /// Rotate as the view shown means it: the board's footprints on the PCB (as R does there), the symbols elsewhere
+    func rotateInView() {
+        if board == .pcb { pcbCommand { $0.editing.rotate($0.selectedFootprints) } } else { rotateSelection() }
+    }
+
+    /// Flip as the view shown means it: the board's footprints to the other side on the PCB (as F does there), the
+    /// symbols mirrored elsewhere
+    func flipInView() {
+        if board == .pcb { pcbCommand { $0.editing.flip($0.selectedFootprints) } } else { flipSelection() }
+    }
+
     func selectAll() {
         selection = Set(circuit.elements.map(\.id))
     }

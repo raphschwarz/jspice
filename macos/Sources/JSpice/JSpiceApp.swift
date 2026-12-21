@@ -114,22 +114,10 @@ struct CircuitCommands: Commands {
             Divider()
             // (on the board, its footprints turned or put on the other side, as R and F do there; the schematic's
             // symbols stay as they are)
-            Button("Rotate") {
-                if editor?.board == .pcb {
-                    editor?.pcbCommand { $0.editing.rotate($0.selectedFootprints) }
-                } else {
-                    editor?.rotateSelection()
-                }
-            }
+            Button("Rotate") { editor?.rotateInView() }
             .keyboardShortcut("r", modifiers: .command)
             .disabled(editor == nil || (editor?.board != .pcb && editor?.selection.isEmpty ?? true))
-            Button(editor?.board == .pcb ? "Flip to Other Side" : "Flip") {
-                if editor?.board == .pcb {
-                    editor?.pcbCommand { $0.editing.flip($0.selectedFootprints) }
-                } else {
-                    editor?.flipSelection()
-                }
-            }
+            Button(editor?.board == .pcb ? "Flip to Other Side" : "Flip") { editor?.flipInView() }
             .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(editor == nil || (editor?.board != .pcb && !(editor?.canFlipSelection ?? false)))
             Divider()

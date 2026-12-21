@@ -13,9 +13,9 @@ struct InspectorView: View {
             Form {
                 Section {
                     Text("\(editor.selection.count) parts selected")
-                    Button("Rotate", systemImage: "rotate.right") { editor.rotateSelection() }
+                    Button("Rotate", systemImage: "rotate.right") { editor.rotateInView() }
                     if editor.canFlipSelection {
-                        Button("Flip", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") { editor.flipSelection() }
+                        Button("Flip", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") { editor.flipInView() }
                     }
                     Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteSelection() }
                 }
@@ -162,10 +162,10 @@ struct ElementInspector: View {
         let quantities = scopeQuantities(for: kind)
         let plots = canPlotCurve(kind) || canPlotResponse(kind) || (!quantities.isEmpty && canPlotSpectrum(kind))
         return HStack(spacing: 6) {
-            Button { editor.rotateSelection() } label: { Label("Rotate", systemImage: "rotate.right") }
+            Button { editor.rotateInView() } label: { Label("Rotate", systemImage: "rotate.right") }
                 .help("Rotate (⌘R)")
             if kind.canFlip {
-                Button { editor.flipSelection() } label: {
+                Button { editor.flipInView() } label: {
                     Label("Flip", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right")
                 }
                 .help("Flip (⇧⌘R)")
