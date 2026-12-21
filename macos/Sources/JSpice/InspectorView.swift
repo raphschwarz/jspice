@@ -45,25 +45,15 @@ enum InspectorTab: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
-/// The parameters the inspector shows as a choice of a few settings although any value is allowed (a taper between
-/// linear and audio): the settings, by name
+/// The settings the inspector offers as a choice for a parameter that picks one of a few (a waveform)
 private func inspectorChoices(_ kind: ElementKind, _ spec: ParamSpec) -> [ParamChoice] {
     if !spec.choices.isEmpty { return spec.choices }
-    if kind == .potentiometer && spec.key == "taper" {
-        return [ParamChoice(name: "Linear", value: 0), ParamChoice(name: "Audio", value: 1)]
-    }
     return []
 }
 
-/// A parameter's name without the explanation a choice makes unnecessary ("Taper (0 linear, 1 audio)": Taper)
-private func inspectorName(_ kind: ElementKind, _ spec: ParamSpec) -> String {
-    guard !inspectorChoices(kind, spec).isEmpty, spec.choices.isEmpty, let open = spec.name.firstIndex(of: "(") else { return spec.name }
-    return spec.name[..<open].trimmingCharacters(in: .whitespaces)
-}
-
-/// The parameters stored as a fraction that read better as a percentage (a wiper's position)
+/// The parameters stored as a fraction that read better as a percentage (a wiper's position, a taper from linear to audio)
 private func isPercent(_ kind: ElementKind, _ spec: ParamSpec) -> Bool {
-    kind == .potentiometer && spec.key == "position"
+    kind == .potentiometer && (spec.key == "position" || spec.key == "taper")
 }
 
 struct ElementInspector: View {
@@ -305,7 +295,8 @@ struct ElementInspector: View {
         let choices = inspectorChoices(element.kind, spec)
         if choices.isEmpty {
             ParameterRow(editor: editor, elementID: element.id, spec: spec, value: element[param: spec.key],
-                         percent: isPercent(element.kind, spec))
+                         percent: isPercent(element.kind, spec),
+                         title: element.kind == .potentiometer && spec.key == "taper" ? "Taper (0 % linear, 100 % audio)" : nil)
         } else if choices.count <= 3 {
             // two or three settings side by side
             choicePicker(spec, choices).pickerStyle(.segmented)
@@ -316,7 +307,7 @@ struct ElementInspector: View {
 
     private func choicePicker(_ spec: ParamSpec, _ choices: [ParamChoice]) -> some View {
         let value = element[param: spec.key]
-        return Picker(inspectorName(element.kind, spec), selection: Binding(
+        return Picker(spec.name, selection: Binding(
             get: { element[param: spec.key] },
             set: { editor.setParameter(element.id, spec, to: $0) }
         )) {
@@ -607,29 +598,30 @@ struct ParameterRow: View {
     let value: Double
     /// Shown and typed as a percentage of a fraction stored from 0 to 1
     var percent = false
+    /// The name shown, where the parameter's own would mislead (a taper's 0 and 1 shown as percentages)
+    var title: String? = nil
     @State private var text = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        // the slider beside the field, on one row, not under it
-        LabeledContent(spec.name) {
-            HStack(spacing: 8) {
-                Slider(value: Binding(get: { position(of: value) }, set: { slide(to: $0) }), in: 0...1, onEditingChanged: { editing in
-                    if editing {
-                        editor.beginInteraction()
-                    } else {
-                        editor.endInteraction("Change \(spec.name)")
-                    }
-                })
-                .controlSize(.mini)
-                .frame(minWidth: 50, maxWidth: 110)
+        // the field on the label's row, and under it a slider as wide as the inspector, to turn the value as a knob
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent(title ?? spec.name) {
                 TextField(spec.name, text: $text)
                     .labelsHidden()
                     .multilineTextAlignment(.trailing)
-                    .frame(width: 84)
+                    .frame(maxWidth: 120)
                     .focused($focused)
                     .onSubmit(commit)
             }
+            Slider(value: Binding(get: { position(of: value) }, set: { slide(to: $0) }), in: 0...1, onEditingChanged: { editing in
+                if editing {
+                    editor.beginInteraction()
+                } else {
+                    editor.endInteraction("Change \(spec.name)")
+                }
+            })
+            .controlSize(.small)
         }
         .onAppear { text = format(value) }
         .onChange(of: value) { _, newValue in
