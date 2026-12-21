@@ -22,6 +22,32 @@ public enum SchematicLayout {
         return engine.circuit()
     }
 
+    /// Where a part stands and which way it is turned, given by another program's drawing of the circuit
+    public struct Placement: Hashable, Sendable {
+        public var a: GridPoint
+        public var b: GridPoint
+        public var flipped: Bool
+
+        public init(a: GridPoint, b: GridPoint, flipped: Bool = false) {
+            (self.a, self.b, self.flipped) = (a, b, flipped)
+        }
+    }
+
+    /// Lays out `input` keeping the arrangement of a drawing it came from: each part at its `placements` entry (the
+    /// same order as `input`; nil for a part the drawing does not have, which goes to the left of the rest), moved
+    /// to the nearest free place where it would overlap another. Nets whose pins lie within `routeSpan` grid units
+    /// of each other are drawn with wires, the others with labels at their pins, as the drawing's own long runs and
+    /// labels would be too far apart to route tidily.
+    public static func layout(_ input: [NetlistPart], placements: [Placement?], routeSpan: Int = 24) throws -> Circuit {
+        precondition(placements.count == input.count, "a placement for each part")
+        let engine = try Engine(input)
+        engine.maxRouteSpan = routeSpan
+        let given = zip(input, placements).filter { ![.ground, .netLabel, .wire].contains($0.0.kind) }.map(\.1)
+        engine.place(given: given)
+        engine.route()
+        return engine.circuit()
+    }
+
     /// The same circuit redrawn tidily: same parts, values, scopes and settings, connections kept
     public static func tidy(_ circuit: Circuit) throws -> Circuit {
         var result = try layout(NetlistExtractor.netlist(from: circuit))
@@ -279,6 +305,8 @@ public enum SchematicLayout {
     private final class Engine {
         /// Signal nets as labels at their pins, not routed
         var labelsOnly = false
+        /// Signal nets spanning more grid units than this drawn as labels, the others routed
+        var maxRouteSpan: Int?
         var parts: [Part] = []
         var ground = Set<String>()
         var rails = Set<String>()
@@ -756,6 +784,54 @@ public enum SchematicLayout {
             }
         }
 
+        /// Places each part where `given` puts it (in the order of `parts`), or at the nearest free place around it;
+        /// the parts without a place (supplies the drawing only names) in a column to the left of the rest
+        func place(given: [Placement?]) {
+            var homeless: [Part] = []
+            for (p, placement) in zip(parts, given) {
+                guard let placement else {
+                    homeless.append(p)
+                    continue
+                }
+                putNear(p, placement.a, placement.b, flipped: placement.flipped)
+            }
+            homeless += parts.dropFirst(given.count)
+            guard !homeless.isEmpty else { return }
+            let box = bounds()
+            let x = placed.isEmpty ? 0 : box.minX - 8
+            var y = placed.isEmpty ? 0 : box.minY
+            for p in homeless {
+                if p.role == .railSource {
+                    // ground at the bottom: a negative supply stands with its minus terminal on top
+                    if cls(p.connections[1]) == .ground {
+                        put(p, GridPoint(x, y), GridPoint(x, y + 4))
+                    } else {
+                        put(p, GridPoint(x, y + 4), GridPoint(x, y))
+                    }
+                } else {
+                    put(p, GridPoint(x, y), GridPoint(x, y) + p.kind.defaultOffset)
+                }
+                y = (p.posts + [p.a ?? .zero, p.b]).map(\.y).max().map { $0 + 4 } ?? y + 6
+            }
+        }
+
+        /// Places `p` at a–b, or as near to it as fits: the free place nearest it, looked for in rings around it
+        private func putNear(_ p: Part, _ a: GridPoint, _ b: GridPoint, flipped: Bool) {
+            for radius in 0...24 {
+                for dx in -radius...radius {
+                    let rest = radius - abs(dx)
+                    for dy in Set([-rest, rest]) {
+                        let d = GridPoint(dx, dy)
+                        if fits(p, a + d, b + d, flipped) {
+                            put(p, a + d, b + d, flipped: flipped)
+                            return
+                        }
+                    }
+                }
+            }
+            put(p, a, b, flipped: flipped)
+        }
+
         private func bounds() -> (minX: Int, minY: Int, maxX: Int, maxY: Int) {
             var points: [GridPoint] = []
             for q in placed {
@@ -840,6 +916,12 @@ public enum SchematicLayout {
             for net in netOrder where cls(net) != .signal {
                 for point in pinsOf[net] ?? [] {
                     let d = pinDirection[point] ?? GridPoint(0, 1)
+                    // pins a grid unit apart (a header's) leave no room for a stub to a symbol beside one: where that
+                    // place is another pin's or another symbol's, a label at the pin itself names its net
+                    if let owner = pinOwner[point + d], owner != .net(net) {
+                        extra.append(Element(kind: .netLabel, name: net, a: point, b: point + d))
+                        continue
+                    }
                     if cls(net) == .ground {
                         var at = point
                         var pointing = GridPoint(0, 1)
@@ -892,7 +974,7 @@ public enum SchematicLayout {
             let box = (minX: (all.map(\.x).min() ?? 0) - 4, minY: (all.map(\.y).min() ?? 0) - 4,
                        maxX: (all.map(\.x).max() ?? 0) + 4, maxY: (all.map(\.y).max() ?? 0) + 4)
             for net in signalNets {
-                if labelsOnly {
+                if labelsOnly || maxRouteSpan.map({ span(net) > $0 }) == true {
                     // a label at each pin, named after the net
                     for point in Set(pinsOf[net] ?? []) {
                         wires[point] = (net, .vertex)

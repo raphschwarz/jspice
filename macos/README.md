@@ -17,7 +17,7 @@ for installing it, building it and finding your way round its sources.
 | [Sound](docs/sound.md) | Hearing a circuit, audio in, keyboard and sequencer, front panel, MIDI Learn, Audio Unit |
 | [Parts and models](docs/parts.md) | The library, the real parts behind each model, the examples |
 | [Microcontrollers](docs/microcontrollers.md) | AVR, RP2040 and STM32 chips running real firmware |
-| [SPICE and importing](docs/spice-and-import.md) | SPICE netlists in and out, makers' models, reading a schematic from an image |
+| [SPICE and importing](docs/spice-and-import.md) | SPICE netlists in and out, Eagle schematics and boards, makers' models, reading a schematic from an image |
 | [Breadboard, stripboard and perfboard](docs/breadboard-stripboard-perfboard.md) | The three hand-built board views |
 | [Printed circuit boards](docs/pcb.md) | Making a board, the board editor, routing, checks, working with KiCad |
 | [Fabrication and assembly](docs/fabrication-and-assembly.md) | Fabrication files, board house limits, panels, prices, hand assembly |

@@ -1,12 +1,13 @@
-# SPICE netlists, makers' models and schematic capture
+# SPICE netlists, Eagle schematics, makers' models and schematic capture
 
 This guide covers how circuits come into JSpice from elsewhere and go out again: importing a SPICE netlist as a
-schematic, importing an op-amp's model file as its maker publishes it (and running it in place of JSpice's own model),
+schematic, opening an Eagle schematic, importing an op-amp's model file as its maker publishes it (and running it in place of JSpice's own model),
 exporting a SPICE netlist, and reading a schematic from a photo, a scan or a PDF.
 
 Everything here is in the **File ▸ Import** and **File ▸ Export** menus.
 
 - [Importing a SPICE netlist](#importing-a-spice-netlist)
+- [Opening an Eagle schematic](#opening-an-eagle-schematic)
 - [Model files and libraries](#model-files-and-libraries)
 - [Switches](#switches)
 - [Makers' models](#makers-models)
@@ -38,6 +39,66 @@ Everything here is in the **File ▸ Import** and **File ▸ Export** menus.
   `R1 a b R_NOISELESS 1k`): its R, C or L scales the value.
 - **Noiseless resistors.** A resistor at absolute zero (`T_ABS=-273.15`, as makers' macromodels mark the resistors
   that stand for no real one) or with `noisy=0` makes no thermal noise.
+
+## Opening an Eagle schematic
+
+**File ▸ Open** (or a double-click in the Finder) opens an Eagle schematic (`.sch`, the XML Eagle has written since
+version 6, Fusion's electronics included) as a new, unsaved copy named after it: saving asks where to put a `.jspice`
+file, and the `.sch` is never written. Its board, the `.brd` of the same name beside it, comes in as soon as the
+circuit is saved, linked to its parts; opening the `.brd` opens the two the same way. **File ▸ Import ▸ Eagle
+Schematic…** reads one into the window (its `.brd` too, where there is one) and lists what it assumed. Eagle's older binary files must be saved again from Eagle 6 or later first.
+
+The circuit runs as soon as it opens:
+
+- **Eagle's nets are the connections**, every pin each net touches, on every sheet (a net's name joins it across
+  sheets, as in Eagle), and the power pins of gates left off the drawing joined to the net of their name, as Eagle
+  joins them. The drawing is checked to connect exactly these nets.
+- **Parts become ones that simulate** where the symbol says what they are: resistors, capacitors, inductors, diodes,
+  Zeners, LEDs, transistors, op-amps and comparators (each gate its own, U1A and U1B),
+  potentiometers, trimmers and sliders, switches, Thonkiconn-style switched jacks and voltage regulators. The maker's
+  model is taken from the value or the device's name (`TL072CP`, `MCP6002`, `MMBT3904` as a 2N3904, `78L*` with its
+  `05` technology as a 78L05).
+- **Values are read as Eagle writes them**: `4k7`, `3n9`, `22U`, `100nF`, `1M` (mega, never SPICE's milli), `4R7`, `10u/25V`, `100n X7R`,
+  and potentiometers' tapers (`100kB` linear, `A50k` audio).
+- **Supplies come from the power flags**: each supply net whose name is a voltage (`+12V`, `-5V`, `3V3`) gets a DC
+  source, unless a regulator or an op-amp already drives it. A virtual ground nothing drives (`VGND`) is held at
+  ground by a 0 V source, as JSpice's op-amps have no supply pins and swing either side of it; the net keeps its name.
+  These sources are off the board. Ferrite beads are 0.1 Ω.
+- **Anything else keeps its Eagle symbol**, drawn as Eagle draws it with its pad numbers as terminal names, as a part
+  without a model (a microcontroller, a power header): its pins are open in the simulation.
+- **No pin is dropped.** Pins a simulated part has no terminal for (an op-amp's supply pins, a pot's case lugs, a
+  second ground pin) are drawn as a small part of their own beside it (U1C), so the package still has every pad on its
+  net. The supply gate Eagle leaves off the sheet is drawn too.
+
+### The board
+
+The schematic is also the board's: **PCB** makes from it the same parts as Eagle's board, with the same names (U1,
+not U1A and U1B: the gates are units of one package), the same values, and each pad on the net Eagle has it on.
+Each part's footprint is named after Eagle's library and package, `Eagle_<library>:<package>` (`Eagle_test:SO8`), so
+the footprints of the matching `.brd` link to their parts. A switched jack's normal lug, a switch's lugs and a
+footswitch's throws are pads on nets of their own on a board, not joined as the switch is set in the simulation.
+
+### Eagle's board
+
+**File ▸ Import ▸ Eagle Board…** brings in the schematic's `.brd` as the circuit's board (save the circuit first: the
+board goes beside it, as `<circuit>.kicad_pcb`, with its KiCad project). Nothing is laid out again:
+
+- **Each of Eagle's parts is a footprint of Eagle's own package**, where Eagle has it, turned as it is, on the
+  bottom where Eagle mirrors it, linked to the schematic part it stands for as KiCad links them, so the board and the
+  schematic stay in step from then on (a part renamed, given another value or deleted on either side reaches the
+  other). Names and values Eagle moved on their own ("smashed") stay where Eagle put them.
+- **Pads as Eagle makes them**: round, square, octagonal and long through-hole pads with the copper ring Eagle's
+  design rules give them, rectangular and rounded surface-mount pads, holes.
+- **The copper**: tracks, arcs, vias (blind and buried too) and pours on every copper layer, each on its net; a pour
+  keeps Eagle's isolation, width and rank, and is filled when KiCad (or the PCB view) fills the board's zones.
+- **The rest of the board**: its outline and cut-outs, silkscreen, documentation layers, texts, mounting holes,
+  restrict areas, and Eagle's net classes (track widths and clearances) in the KiCad project.
+- **Eagle's packages become libraries of the board's own** (`Eagle_<library>.pretty` beside it, in the project's
+  footprint table), so KiCad finds them again, and a part added later in the schematic can take one.
+
+The drawing keeps Eagle's arrangement: each part where Eagle has it, turned the way its pins point, nudged aside where
+JSpice's symbol would overlap a neighbour. Nets between nearby pins are drawn as wires, long runs as labels, ground
+and supply pins with their symbols.
 
 ## Model files and libraries
 

@@ -628,6 +628,9 @@ public enum Breadboard {
         /// Parts without a simulation model (KiCad symbols, the user's own): each on its own footprint on a printed
         /// circuit board
         var generic: [NetlistPart] = []
+        /// Parts on another program's packages (`PCBDesign.pads`), put on a printed circuit board as that program has
+        /// them, and on no breadboard
+        var foreign: [NetlistPart] = []
 
         /// How many legs, wires and supply pins a net has
         func uses(_ net: String) -> Int {
@@ -696,7 +699,7 @@ public enum Breadboard {
 
     /// `packing` keeps chips' units where a board already has them (each unit part's package and unit there), so that
     /// adding or removing an op-amp never moves another one to a different package
-    static func plan(_ circuit: Circuit, packing: [UUID: (package: String, unit: Int)] = [:]) -> Plan {
+    static func plan(_ circuit: Circuit, packing: [UUID: (package: String, unit: Int)] = [:], foreign: Set<UUID> = []) -> Plan {
         var flat = circuit.flattened(expandingModels: false)
         // a loop probe is a link in the built circuit
         for k in flat.elements.indices where flat.elements[k].kind == .loopProbe {
@@ -704,7 +707,9 @@ public enum Breadboard {
             flat.elements[k].params = [:]
         }
         var plan = Plan()
-        let extracted = NetlistExtractor.nets(from: flat)
+        // a switch's lugs each on a net of their own: a jack's normal lug is a pad of its own on a board, not on the tip's net
+        // as when it rests unplugged, and a footswitch's throws are not its common lugs'
+        let extracted = NetlistExtractor.nets(from: flat, joiningSwitches: false)
         plan.parts = extracted.parts.filter { $0.kind != .block && $0.kind != .port }
         plan.wireNets = extracted.wires
         (plan.voltages, plan.restingFound) = netVoltages(flat, plan.parts)
@@ -719,6 +724,10 @@ public enum Breadboard {
         // chips: units packed into packages
         var chips: [(part: NetlistPart, package: Package, key: String)] = []
         for part in plan.parts {
+            if let id = part.id, foreign.contains(id) {
+                plan.foreign.append(part)
+                continue
+            }
             if let package = package(part) {
                 let shared = package.shared.keys.sorted().map { part.connections[$0] ?? "-" }.joined(separator: ",")
                 let key = package.title + "|" + shared + "|" + package.supplies.map { "\($0.supply)" }.joined(separator: ",")

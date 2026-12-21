@@ -182,9 +182,11 @@ public enum NetlistExtractor {
 
     /// The parts with their terminals' nets, and the net of each wire and net label on one with a name or a part's
     /// terminal, by the wire's id
-    public static func nets(from circuit: Circuit) -> (parts: [NetlistPart], wires: [UUID: String]) {
+    /// `joiningSwitches` false: the nets of a board, where a switch's lugs are pads on nets of their own whatever
+    /// the switch is set to (an unplugged jack's normal lug not on its tip's net)
+    public static func nets(from circuit: Circuit, joiningSwitches: Bool = true) -> (parts: [NetlistPart], wires: [UUID: String]) {
         // the nodes alone, as the simulator finds them (a simulator would also set up every chip and clip)
-        let topology = Topology(circuit: circuit.flattened())
+        let topology = Topology(circuit: circuit.flattened(), joiningSwitches: joiningSwitches)
         // the drawn terminals' nodes (a part's internal nodes, as behind a transistor's resistances, come after them)
         func nodes(of index: Int) -> ArraySlice<Int> {
             guard index < topology.elementNodes.count else { return [] }

@@ -46,7 +46,7 @@ GarageBand or Ableton Live.
 Parts are modelled on real ones, chosen by name: op-amps, OTAs, transistors and diodes with their manufacturers'
 figures, tubes, transformers, synth chips, delay lines, CMOS logic, audio converters, microphones, speakers and
 more. Microcontrollers (Arduino's AVR chips, the Raspberry Pi Pico's RP2040 and three STM32s) run real firmware,
-instruction by instruction, wired into the analog circuit. SPICE netlists and makers' model files can be imported,
+instruction by instruction, wired into the analog circuit. SPICE netlists, Eagle schematics and boards and makers' model files can be imported,
 and the circuit exported as a SPICE deck.
 
 → [Parts and models](macos/docs/parts.md) · [Microcontrollers](macos/docs/microcontrollers.md) ·
@@ -112,7 +112,7 @@ To build it yourself, see [`macos/README.md`](macos/README.md#build-it-yourself)
 | [Sound](macos/docs/sound.md) | Hearing a circuit, audio in, keyboard and sequencer, front panel, MIDI Learn, Audio Unit |
 | [Parts and models](macos/docs/parts.md) | The library, the real parts behind each model, the examples |
 | [Microcontrollers](macos/docs/microcontrollers.md) | AVR, RP2040 and STM32 chips running real firmware |
-| [SPICE and importing](macos/docs/spice-and-import.md) | SPICE netlists in and out, makers' models, reading a schematic from an image |
+| [SPICE and importing](macos/docs/spice-and-import.md) | SPICE netlists in and out, Eagle schematics and boards, makers' models, reading a schematic from an image |
 | [Breadboard, stripboard and perfboard](macos/docs/breadboard-stripboard-perfboard.md) | The three hand-built board views |
 | [Printed circuit boards](macos/docs/pcb.md) | Making a board, the board editor, routing, checks, working with KiCad |
 | [Fabrication and assembly](macos/docs/fabrication-and-assembly.md) | Fabrication files, board house limits, panels, prices, hand assembly |

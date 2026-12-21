@@ -58,8 +58,11 @@ struct Topology {
 
     init() {}
 
-    init(circuit: Circuit) {
+    /// `joiningSwitches` false: a switch's terminals each a node of their own whatever its position, as on a board,
+    /// where a jack's tip and normal lug, or a footswitch's throws, are pads on nets of their own
+    init(circuit: Circuit, joiningSwitches: Bool = true) {
         let elements = circuit.elements
+        let joins: (Element) -> [(Int, Int)] = { joiningSwitches || !$0.kind.isSwitch ? $0.joinedTerminals : [] }
         for element in elements {
             for post in element.posts where pointIndex[post] == nil {
                 pointIndex[post] = points.count
@@ -76,7 +79,7 @@ struct Topology {
         // net labels with the same name are one node; "GND" or "0" is ground
         var labels: [String: Int] = [:]
         for (i, element) in elements.enumerated() {
-            let joined = element.joinedTerminals
+            let joined = joins(element)
             if !joined.isEmpty {
                 for (p, q) in joined where p < elementPoints[i].count && q < elementPoints[i].count {
                     nodes.union(elementPoints[i][p], elementPoints[i][q])
@@ -152,7 +155,7 @@ struct Topology {
         }
         matrixSize = row
 
-        buildFlowOrder(elements)
+        buildFlowOrder(elements, joins)
     }
 
     static func isGroundName(_ name: String) -> Bool {
@@ -162,11 +165,11 @@ struct Topology {
 
     /// Spanning forest of the conductors, rooted at a ground point where there is one. Conductors that close a loop of
     /// conductors carry no current in this model, since the split around such a loop is not determined.
-    private mutating func buildFlowOrder(_ elements: [Element]) {
+    private mutating func buildFlowOrder(_ elements: [Element], _ joins: (Element) -> [(Int, Int)]) {
         var forest = UnionFind(count: points.count)
         var adjacency = [[(point: Int, element: Int)]](repeating: [], count: points.count)
         for (i, element) in elements.enumerated() {
-            for (a, b) in element.joinedTerminals where a < elementPoints[i].count && b < elementPoints[i].count {
+            for (a, b) in joins(element) where a < elementPoints[i].count && b < elementPoints[i].count {
                 let p = elementPoints[i][a]
                 let q = elementPoints[i][b]
                 if forest.find(p) == forest.find(q) { continue }
