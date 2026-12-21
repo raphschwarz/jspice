@@ -67,6 +67,31 @@ public enum EagleSchematic {
         return try reader.read()
     }
 
+    /// Each pad's net as Eagle's board takes it from the schematic, by part and pad: the nets its pins are on, and a
+    /// supply pin wired to nothing on the net of its name. A part's pads left free are not listed.
+    public static func padNets(from data: Data) throws -> [String: [String: String]] {
+        guard isEagle(data) else { throw ImportError.notEagle }
+        guard let schematic = try XMLTree.parse(data).first("drawing")?.first("schematic") else { throw ImportError.unreadable("it has no schematic") }
+        var reader = Reader(schematic)
+        reader.readLibraries()
+        reader.readParts()
+        reader.readSheets()
+        var result: [String: [String: String]] = [:]
+        for name in reader.partOrder {
+            guard let part = reader.parts[name], let set = reader.deviceSet(of: part), let device = set.devices[part.device],
+                  device.package != nil else { continue }
+            for gate in set.gates {
+                for pin in reader.libraries[part.library]?.symbols[gate.symbol]?.pins ?? [] {
+                    var net = reader.pinNet["\(name).\(gate.name).\(pin.name)"]
+                    if net == nil && (pin.direction == "pwr" || pin.direction == "sup") { net = pin.shownName }
+                    guard let net else { continue }
+                    for pad in device.connects["\(gate.name).\(pin.name)"] ?? [] { result[name, default: [:]][pad] = net }
+                }
+            }
+        }
+        return result
+    }
+
     // MARK: - Eagle's file
 
     struct Pin {
@@ -98,6 +123,9 @@ public enum EagleSchematic {
         var symbol: String
         /// "must", "can", "next", "request", "always"
         var addLevel: String
+        /// Where it stands in the device, from its first gate: where Eagle puts it when it is added
+        var x = 0.0
+        var y = 0.0
     }
 
     struct Device {
@@ -199,7 +227,7 @@ public enum EagleSchematic {
                 var sets: [String: DeviceSet] = [:]
                 for set in library.first("devicesets")?.all("deviceset") ?? [] {
                     let gates = (set.first("gates")?.all("gate") ?? []).map {
-                        Gate(name: $0["name"] ?? "", symbol: $0["symbol"] ?? "", addLevel: $0["addlevel"] ?? "next")
+                        Gate(name: $0["name"] ?? "", symbol: $0["symbol"] ?? "", addLevel: $0["addlevel"] ?? "next", x: $0.double("x"), y: $0.double("y"))
                     }
                     var devices: [String: Device] = [:]
                     for device in set.first("devices")?.all("device") ?? [] {
@@ -398,13 +426,37 @@ public enum EagleSchematic {
         var places: [String: (x: Double, y: Double)]
         /// The Eagle sheet it is drawn on
         var sheet = 0
+        /// The Eagle part it is (all or a gate of): the board's reference
+        var reference = ""
+        /// Its place among the part's units, from 0
+        var unit = 0
+        /// Each terminal's pads on the Eagle package (empty for a part without a model, whose pins are numbered by
+        /// their pads), nil where the part has no package
+        var pads: [String: [String]]?
+        /// The Eagle package as a footprint ("Eagle_TomW:R0603")
+        var footprint: String?
+        /// Eagle's value for the part ("TL072CP", "10K")
+        var value = ""
+        /// Not on the board: a supply standing for what the board's connector brings, a part Eagle has no package for
+        var offBoard = false
+    }
+
+    /// A footprint's name for an Eagle library's package: "Eagle_TomW:R0603" (KiCad's library nicknames take letters,
+    /// digits, - and _)
+    static func footprintID(library: String, package: String) -> String {
+        let clean = String(library.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" })
+            .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+        // (a name KiCad can split and keep as a file's: no colons or slashes)
+        let name = String(package.map { "/\\:".contains($0) ? "_" : $0 })
+        return "Eagle_\(clean.isEmpty ? "library" : clean):\(name)"
     }
 
     struct Builder {
         let reader: Reader
         var notes: [String]
-        var groundNets = Set<String>()
         var built: [Built] = []
+        /// Each part's next unit for pins of its own (an op-amp's supply pins in the gate of one amplifier)
+        var nextUnit: [String: Int] = [:]
         var generic: [String: PartDefinition] = [:]
         var unsimulated: [String] = []
         var unread: [String] = []
@@ -435,22 +487,14 @@ public enum EagleSchematic {
         }
 
         /// The net a pin is on: Eagle's net, or for a power pin wired to nothing, the net of its name (Eagle's
-        /// implicit supply connection)
+        /// implicit supply connection, which its board has too)
         func net(part: String, gate: String, pin: Pin) -> String? {
-            if let net = reader.pinNet["\(part).\(gate).\(pin.name)"] { return renamed(net) }
-            if pin.direction == "pwr" || pin.direction == "sup", reader.netNames.contains(pin.shownName) { return renamed(pin.shownName) }
+            if let net = reader.pinNet["\(part).\(gate).\(pin.name)"] { return net }
+            if pin.direction == "pwr" || pin.direction == "sup" { return pin.shownName }
             return nil
         }
 
-        func renamed(_ net: String) -> String {
-            groundNets.contains(net) ? "GND" : net
-        }
-
         mutating func build() throws -> Import {
-            groundNets = reader.netNames.filter(Self.isGroundNet)
-            if groundNets.count > 1 {
-                notes.append("Grounds \(groundNets.sorted().joined(separator: ", ")) joined as one ground.")
-            }
             let byPart = Dictionary(grouping: reader.instances, by: \.part)
             for name in reader.partOrder {
                 guard let part = reader.parts[name], let set = reader.deviceSet(of: part), let instances = byPart[name] else { continue }
@@ -460,19 +504,32 @@ public enum EagleSchematic {
                     roles[gate.name] = role(of: part, set: set, gate: gate, symbol: symbol)
                 }
                 let modelled = roles.values.contains { ![.supply, .powerGate, .generic].contains($0) }
+                let hasPackage = set.devices[part.device]?.package != nil
+                nextUnit[name] = set.gates.count
+                let first = instances[0]
+                let firstGate = set.gates.first { $0.name == first.gate }
                 for (index, gate) in set.gates.enumerated() {
-                    guard let symbol = reader.libraries[part.library]?.symbols[gate.symbol], var role = roles[gate.name] else { continue }
-                    if role == .powerGate { role = modelled ? .powerGate : .generic }
-                    guard let instance = instances.first(where: { $0.gate == gate.name }) else {
-                        // a gate Eagle leaves off the drawing (an op-amp's supply pins): wired only by name
-                        continue
+                    guard let symbol = reader.libraries[part.library]?.symbols[gate.symbol], var role = roles[gate.name], role != .supply
+                    else { continue }
+                    // an op-amp's supply pins: a part without a model, wired to its supplies, on the board with the
+                    // op-amps of its package
+                    let supplyUnit = role == .powerGate
+                    if supplyUnit { role = .generic }
+                    var instance = instances.first { $0.gate == gate.name }
+                    if instance == nil, supplyUnit || symbol.pins.allSatisfy({ $0.direction == "pwr" || $0.direction == "sup" }), hasPackage {
+                        // a gate Eagle leaves off the drawing, wired by its pins' names: drawn where Eagle would add it
+                        instance = Instance(part: name, gate: gate.name, x: first.x + gate.x - (firstGate?.x ?? 0),
+                                            y: first.y + gate.y - (firstGate?.y ?? 0), rotation: "R0", sheet: first.sheet)
                     }
+                    // other gates left off (an unused amplifier): their pads free, as on Eagle's board
+                    guard let instance else { continue }
                     let elementName = set.gates.count > 1 ? name + KiCadSymbol.unitLetters(index + 1) : name
-                    add(part: part, set: set, gate: gate, unit: index + 1, symbol: symbol, role: role, instance: instance, name: elementName)
+                    add(part: part, set: set, gate: gate, unit: index + 1, symbol: symbol, role: role, instance: instance, name: elementName,
+                        modelled: modelled && supplyUnit)
                 }
             }
-            joinVirtualGrounds()
             addSupplies()
+            tieGrounds()
             guard built.contains(where: { $0.part.kind != .dcVoltage }) else { throw ImportError.empty }
             summarize()
             return Import(circuit: try layout(), notes: notes)
@@ -587,8 +644,11 @@ public enum EagleSchematic {
 
         // MARK: Parts
 
-        mutating func add(part: Part, set: DeviceSet, gate: Gate, unit: Int, symbol: Symbol, role: Role, instance: Instance, name: String) {
+        mutating func add(part: Part, set: DeviceSet, gate: Gate, unit: Int, symbol: Symbol, role: Role, instance: Instance, name: String,
+                          modelled: Bool = false) {
             let transform = Transform(x: instance.x, y: instance.y, rotation: instance.rotation)
+            let device = set.devices[part.device]
+            let footprint = device?.package.map { EagleSchematic.footprintID(library: reader.libraries[part.library]?.name ?? "", package: $0) }
             func place(_ pin: Pin) -> (x: Double, y: Double) {
                 let p = transform.apply(pin.x, pin.y)
                 return (p.x / 2.54, -p.y / 2.54)
@@ -596,8 +656,10 @@ public enum EagleSchematic {
             func pin(_ pinName: String) -> Pin? { symbol.pins.first { $0.name == pinName } }
             var connections: [String: String] = [:]
             var places: [String: (x: Double, y: Double)] = [:]
+            var used: [String: String] = [:]
             func wire(_ terminal: String, _ pinName: String?) {
                 guard let pinName, let p = pin(pinName) else { return }
+                used[terminal] = pinName
                 places[terminal] = place(p)
                 if let net = net(part: part.name, gate: gate.name, pin: p) { connections[terminal] = net }
             }
@@ -734,15 +796,64 @@ public enum EagleSchematic {
                     if let net = nets.first { connections[terminal.name] = net }
                 }
                 places = terminalPlaces
-                netlistPart = NetlistPart(kind: .part, name: name, connections: connections)
+                netlistPart = NetlistPart(kind: .part, name: name, connections: connections, id: UUID())
                 netlistPart.part = definition
-                built.append(Built(part: netlistPart, places: places, sheet: instance.sheet))
-                unsimulated.append(name + (value.isEmpty ? "" : " (\(value))"))
+                built.append(Built(part: netlistPart, places: places, sheet: instance.sheet, reference: part.name, unit: unit - 1,
+                                   pads: footprint == nil ? nil : [:], footprint: footprint, offBoard: footprint == nil))
+                if !modelled { unsimulated.append(name + (value.isEmpty ? "" : " (\(value))")) }
                 return
             }
-            // a modelled part's other pins (a pot's case, an op-amp's supply) are left out: say so if they are wired
-            netlistPart = NetlistPart(kind: kind, name: name, params: params, connections: connections)
-            built.append(Built(part: netlistPart, places: places, sheet: instance.sheet))
+            netlistPart = NetlistPart(kind: kind, name: name, params: params, connections: connections, id: UUID())
+            // each terminal's pads; the gate's other pins on the net of a terminal (a regulator's second ground pin)
+            // with it, those on other nets (an op-amp's supply pins drawn in one of its amplifiers, a pot's case) on
+            // a part of their own, so every pad has its net
+            var pads: [String: [String]]?
+            if let device, device.package != nil {
+                var map: [String: [String]] = [:]
+                for (terminal, pinName) in used { map[terminal] = device.connects["\(gate.name).\(pinName)"] ?? [] }
+                var rest: [Pin] = []
+                for p in symbol.pins where !used.values.contains(p.name) {
+                    guard let numbers = device.connects["\(gate.name).\(p.name)"], !numbers.isEmpty,
+                          let n = net(part: part.name, gate: gate.name, pin: p) else { continue }
+                    if let terminal = connections.sorted(by: { $0.key < $1.key }).first(where: { $0.value == n })?.key {
+                        map[terminal, default: []] += numbers
+                    } else {
+                        rest.append(p)
+                    }
+                }
+                pads = map
+                if !rest.isEmpty { addPins(rest, of: part, set: set, gate: gate, place: place, footprint: footprint, sheet: instance.sheet) }
+            }
+            built.append(Built(part: netlistPart, places: places, sheet: instance.sheet, reference: part.name, unit: unit - 1,
+                               pads: pads, footprint: footprint, value: value, offBoard: pads == nil))
+        }
+
+        /// Pins of a gate that its JSpice part has no terminals for (an op-amp's supply pins drawn with one of its
+        /// amplifiers), as a part of their own: a box with those pins, numbered by their pads
+        mutating func addPins(_ pins: [Pin], of part: Part, set: DeviceSet, gate: Gate, place: (Pin) -> (x: Double, y: Double),
+                              footprint: String?, sheet: Int) {
+            let device = set.devices[part.device]
+            var boxPins: [PartDefinition.BoxPin] = []
+            var connections: [String: String] = [:]
+            var places: [String: (x: Double, y: Double)] = [:]
+            for pin in pins {
+                for pad in device?.connects["\(gate.name).\(pin.name)"] ?? [] {
+                    let type: KiCadSymbol.PinType = pin.direction == "pwr" ? .powerIn : pin.direction == "sup" ? .powerOut : .passive
+                    boxPins.append(PartDefinition.BoxPin(name: pin.shownName, number: pad, type: type))
+                    connections[pad] = net(part: part.name, gate: gate.name, pin: pin)
+                    places[pad] = place(pin)
+                }
+            }
+            let unit = nextUnit[part.name] ?? set.gates.count
+            nextUnit[part.name] = unit + 1
+            let library = reader.libraries[part.library]?.name ?? "Eagle"
+            let symbol = PartDefinition.boxSymbol(name: "\(set.name.replacingOccurrences(of: "*", with: part.technology)) \(gate.name) pins",
+                                                  reference: set.prefix.isEmpty ? "U" : set.prefix, footprint: footprint ?? "",
+                                                  description: "\(part.name)'s pins drawn with \(gate.name) in Eagle", left: boxPins)
+            var netlistPart = NetlistPart(kind: .part, name: part.name + KiCadSymbol.unitLetters(unit + 1), connections: connections, id: UUID())
+            netlistPart.part = PartDefinition(library: library, symbol: symbol)
+            built.append(Built(part: netlistPart, places: places, sheet: sheet, reference: part.name, unit: unit, pads: [:],
+                               footprint: footprint, offBoard: footprint == nil))
         }
 
         /// A part's name with the value Eagle gives it, for a note
@@ -780,6 +891,7 @@ public enum EagleSchematic {
             symbol[field: "Reference"] = set.prefix.isEmpty ? String(part.name.prefix { $0.isLetter }) : set.prefix
             symbol[field: "Value"] = part.value ?? name
             symbol[field: "Description"] = "Eagle: \(library?.name ?? "") \(set.name) \(part.device)" + (device?.package.map { ", package \($0)" } ?? "")
+            if let package = device?.package { symbol[field: "Footprint"] = EagleSchematic.footprintID(library: library?.name ?? "", package: package) }
             symbol.unitCount = max(set.gates.count, 1)
             var showNames = false, showNumbers = false
             for (index, gate) in set.gates.enumerated() {
@@ -938,18 +1050,21 @@ public enum EagleSchematic {
             return driven
         }
 
-        /// A virtual ground (VGND, half a single supply) that nothing drives is ground to the simulation: its op-amps
-        /// have no supply pins and swing either side of ground, as they swing either side of it
-        mutating func joinVirtualGrounds() {
+        /// Grounds of other names (AGND, a virtual ground VGND that nothing drives) tied to ground for the simulation
+        /// by 0 V sources off the board, so that the board keeps them the nets Eagle's has
+        mutating func tieGrounds() {
             let driven = drivenNets
-            let virtual = Set(built.flatMap { $0.part.connections.values }).filter { net in
-                net != "GND" && normalized(net).contains("GND") && !driven.contains(net) && !reader.supplyNets.contains(net)
+            let nets = Set(built.flatMap { $0.part.connections.values })
+            let grounds = nets.filter { net in
+                !Topology.isGroundName(net) && (Self.isGroundNet(net) || normalized(net).contains("GND")) && !driven.contains(net)
             }
-            guard !virtual.isEmpty else { return }
-            for k in built.indices {
-                for (terminal, net) in built[k].part.connections where virtual.contains(net) { built[k].part.connections[terminal] = "GND" }
+            for net in grounds.sorted() {
+                let source = NetlistPart(kind: .dcVoltage, params: ["voltage": 0], connections: ["plus": net, "minus": "GND"], id: UUID())
+                built.append(Built(part: source, places: [:], offBoard: true))
             }
-            notes.append("\(virtual.sorted().joined(separator: ", ")), which nothing drives, simulated as ground (the op-amps here have no supply pins).")
+            if !grounds.isEmpty {
+                notes.append("\(grounds.sorted().joined(separator: ", ")) tied to ground by 0 V sources for the simulation (off the board, which keeps them their own nets).")
+            }
         }
 
         mutating func addSupplies() {
@@ -958,19 +1073,20 @@ public enum EagleSchematic {
             var added: [String] = []
             var unknown: [String] = []
             let used = Set(built.flatMap { $0.part.connections.values })
-            for net in reader.supplyNets.map(renamed).sorted() where net != "GND" && !driven.contains(net) && used.contains(net) {
+            for net in reader.supplyNets.sorted() where !Topology.isGroundName(net) && !Self.isGroundNet(net) && !driven.contains(net) && used.contains(net) {
                 guard let volts = Self.supplyVoltage(net) else {
                     unknown.append(net)
                     continue
                 }
+                // the supply stands for what the board's power connector brings: off the board
                 let source = volts >= 0
-                    ? NetlistPart(kind: .dcVoltage, params: ["voltage": volts], connections: ["plus": net, "minus": "GND"])
-                    : NetlistPart(kind: .dcVoltage, params: ["voltage": -volts], connections: ["plus": "GND", "minus": net])
-                built.append(Built(part: source, places: [:]))
+                    ? NetlistPart(kind: .dcVoltage, params: ["voltage": volts], connections: ["plus": net, "minus": "GND"], id: UUID())
+                    : NetlistPart(kind: .dcVoltage, params: ["voltage": -volts], connections: ["plus": "GND", "minus": net], id: UUID())
+                built.append(Built(part: source, places: [:], offBoard: true))
                 added.append(net)
             }
             if !added.isEmpty {
-                notes.append("Supplies \(added.joined(separator: ", ")) are driven by DC sources, added from Eagle's power flags.")
+                notes.append("Supplies \(added.joined(separator: ", ")) are driven by DC sources (off the board), added from Eagle's power flags.")
             }
             if !unknown.isEmpty {
                 notes.append("\(unknown.joined(separator: ", ")): power flags without a voltage in their name, left undriven; add a DC source for each.")
@@ -1016,7 +1132,22 @@ public enum EagleSchematic {
                 for (k, v) in places { places[k] = (v.x + dx, v.y) }
                 placements.append(Self.fit(b.part, places))
             }
-            return try SchematicLayout.layout(built.map(\.part), placements: placements)
+            var circuit = try SchematicLayout.layout(built.map(\.part), placements: placements)
+            // the board: each Eagle part on its package, its units together, as Eagle's board has it
+            var design = PCBDesign()
+            let unitCounts = Dictionary(built.map { ($0.reference, 1) }, uniquingKeysWith: +)
+            for b in built {
+                guard let id = b.part.id?.uuidString else { continue }
+                if b.offBoard { design.offBoard.insert(id) }
+                guard let pads = b.pads else { continue }
+                design.pads[id] = pads
+                if let footprint = b.footprint { design.footprints[id] = footprint }
+            // Eagle's value on its board ("TL072CP", "10K"), as the part's there
+            if b.part.kind != .part, !b.value.isEmpty { design.values[id] = b.value }
+                if (unitCounts[b.reference] ?? 1) > 1 { design.units[id] = PCBDesign.Unit(package: b.reference, unit: b.unit) }
+            }
+            circuit.pcb = design
+            return circuit
         }
 
         /// The turn and place of `part` whose terminals come nearest the pins' places in Eagle's drawing

@@ -199,6 +199,13 @@ public enum PCBSync {
         case .value(_, let reference, _, let to):
             var unread: [String] = []
             for i in indices {
+                // a part on another program's package keeps the board's value as its own (an op-amp's "TL072CP")
+                let id = circuit.elements[i].id.uuidString
+                if design.values[id] != nil {
+                    design.values[id] = to
+                    _ = setValue(to, of: &circuit.elements[i])
+                    continue
+                }
                 if !setValue(to, of: &circuit.elements[i]) { unread.append("\(reference)'s value \(to) on the board is not one JSpice can give \(circuit.elements[i].name)") }
             }
             return unread

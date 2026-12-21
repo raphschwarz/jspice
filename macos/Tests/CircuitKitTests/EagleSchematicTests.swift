@@ -56,12 +56,14 @@ final class EagleSchematicTests: XCTestCase {
         let circuit = imported.circuit
         func element(_ name: String) -> Element? { circuit.elements.first { $0.name == name } }
 
-        // the op-amp's first gate, as Eagle names it, with the TL072's model; its supply gate left out
+        // the op-amp's first gate, as Eagle names it, with the TL072's model; its supply gate, placed or not, a part
+        // of its own with the supply pins, so that every pad of the package is on its net
         let amp = try XCTUnwrap(element("U1A"))
         XCTAssertEqual(amp.kind, .opAmp)
         let tl072 = try XCTUnwrap(ElementKind.opAmp.model(named: "TL072"))
         for (key, value) in tl072.values { XCTAssertEqual(amp.params[key], value, key) }
-        XCTAssertNil(element("U1P"))
+        let supplyGate = try XCTUnwrap(circuit.elements.first { $0.kind == .part && $0.name.hasPrefix("U1") })
+        XCTAssertEqual(Set(supplyGate.terminalNames), ["8", "4"])
         XCTAssertEqual(element("R3")?.params["resistance"], 100e3)
         XCTAssertEqual(element("C1")?.params["capacitance"] ?? 0, 3.9e-9, accuracy: 1e-18)
         // the header has no model: it keeps its Eagle symbol, its terminals named by its pads
@@ -72,6 +74,8 @@ final class EagleSchematicTests: XCTestCase {
         // +12V drives the divider; -12V too, as the header uses it
         let sources = circuit.elements.filter { $0.kind == .dcVoltage }
         XCTAssertEqual(sources.count, 2)
+        // ...off the board, which has Eagle's parts and no others
+        for source in sources { XCTAssertTrue(circuit.pcb?.offBoard.contains(source.id.uuidString) == true, source.name) }
         XCTAssertTrue(imported.notes.contains { $0.contains("+12V") && $0.contains("-12V") })
         XCTAssertTrue(imported.notes.contains { $0.contains("J1") })
 
@@ -96,6 +100,92 @@ final class EagleSchematicTests: XCTestCase {
         while simulator.time < 0.02 && !simulator.isFailed { simulator.step() }
         XCTAssertFalse(simulator.isFailed, simulator.problems.joined(separator: " "))
         XCTAssertEqual(simulator.voltage(at: amp.posts[2]), 2 * 12 * 10 / 110, accuracy: 0.02)
+    }
+
+    /// The board JSpice makes from the imported schematic is Eagle's: each part under its own name, in its own package,
+    /// each pad on the net Eagle's board has it on, so that Eagle's .brd links to it part for part
+    func testBoardIsEaglesPadForPad() throws {
+        let data = Data(Self.amplifier.utf8)
+        let circuit = try EagleSchematic.circuit(from: data).circuit
+        let eagle = try EagleSchematic.padNets(from: data)
+        let board = PCBNetlistBuilder.netlist(circuit).netlist.components.filter { !$0.excludeFromBoard }
+        XCTAssertEqual(Set(board.map(\.reference)), ["R1", "R2", "R3", "R4", "C1", "U1", "J1"])
+        for component in board {
+            var pads: [String: String] = [:]
+            for (pad, pin) in component.pins where !pin.net.hasPrefix("unconnected-") { pads[pad] = pin.net }
+            XCTAssertEqual(pads, eagle[component.reference], component.reference)
+        }
+        let u1 = try XCTUnwrap(board.first { $0.reference == "U1" })
+        XCTAssertEqual(u1.footprint, "Eagle_test:SO8")
+        XCTAssertEqual(u1.value, "TL072CP")
+        // the supply pins of the gate left off the sheet, on the nets of their names, as Eagle joins them
+        XCTAssertEqual(eagle["U1"]?["8"], "V+")
+        XCTAssertEqual(eagle["U1"]?["4"], "V-")
+    }
+
+    /// Eagle's board brought in for the imported schematic: each package a footprint where Eagle has it, linked to its
+    /// part, its pads on their nets, the copper ending on them as on Eagle's board (on the bottom too, mirrored)
+    func testEagleBoardLinkedToTheSchematic() throws {
+        let circuit = try EagleSchematic.circuit(from: Data(Self.amplifier.utf8)).circuit
+        let imported = try EagleBoard.board(from: Data(Self.amplifierBoard.utf8), for: circuit, title: "amp")
+        let board = imported.board
+        XCTAssertTrue(imported.notes.isEmpty, imported.notes.joined(separator: "; "))
+        let linked = board.footprints.filter { $0.path != nil }
+        XCTAssertEqual(Set(linked.map(\.reference)), ["R1", "R2", "R3", "R4", "C1", "U1", "J1"])
+        XCTAssertEqual(board.footprints.count, 8, "and the mounting hole")
+        func footprint(_ reference: String) throws -> KiCadFootprint { try XCTUnwrap(board.footprints.first { $0.reference == reference }) }
+        XCTAssertEqual(try footprint("U1").libID, "Eagle_test:SO8")
+        XCTAssertEqual(try footprint("U1").value, "TL072CP")
+        XCTAssertEqual(KiCadFootprint.normalize360(try footprint("U1").rotation), 270)
+        XCTAssertFalse(try footprint("R1").isOnBack)
+        XCTAssertTrue(try footprint("R3").isOnBack)
+        XCTAssertTrue(try footprint("R4").isOnBack)
+        XCTAssertEqual(try footprint("R1").position.x - (try footprint("C1").position.x), -20, accuracy: 1e-9)
+
+        // every pad on the net the schematic (and Eagle's board) has it on
+        let pads = try EagleSchematic.padNets(from: Data(Self.amplifier.utf8))
+        for f in linked {
+            for pad in f.pads { XCTAssertEqual(pad.net, pads[f.reference]?[pad.number], "\(f.reference).\(pad.number)") }
+        }
+        // the tracks (an arc among them) and the via end on pads of their nets: on the bottom's parts too
+        var ends: [(KiCadPoint, String?)] = []
+        for track in board.tracks { ends += [(track.start, track.net), (track.end, track.net)] }
+        XCTAssertEqual(board.tracks.count, 5)
+        XCTAssertEqual(board.root.all("arc").count, 1)
+        XCTAssertEqual(board.vias.count, 1)
+        let via = try XCTUnwrap(board.vias.first)
+        XCTAssertEqual(via.net, "IN")
+        for (point, net) in ends {
+            let onPad = board.footprints.flatMap(\.pads).contains { $0.net == net && $0.position.distance(to: point) < 1e-6 }
+            XCTAssertTrue(onPad || via.position.distance(to: point) < 1e-6, "a track of \(net ?? "") ends on nothing at \(point)")
+        }
+        // the pads' shapes, and the rings Eagle's design rules make round their holes
+        let j1 = try footprint("J1")
+        XCTAssertEqual(j1.pads(numbered: "A1").first?.shape, "rect")
+        XCTAssertEqual(j1.pads(numbered: "A2").first?.node["chamfer_ratio"]?.number(at: 0) ?? 0, 0.2929, accuracy: 1e-9)
+        XCTAssertEqual(j1.pads(numbered: "A3").first?.size.width ?? 0, 1 + 2 * 0.254, accuracy: 1e-9)
+        XCTAssertEqual(try footprint("U1").pads(numbered: "1").first?.shape, "roundrect")
+        // the pour, the outline, the hole
+        XCTAssertEqual(board.zones.map(\.net), ["GND"])
+        XCTAssertEqual(board.root.all("gr_line").filter { $0.value("layer") == "Edge.Cuts" }.count, 4)
+        XCTAssertEqual(try footprint("H1").pads.first?.type, "np_thru_hole")
+        // Eagle's packages as the board's own libraries, and its net classes
+        XCTAssertEqual(Set(imported.libraries["Eagle_test"]?.keys.map { $0 } ?? []), ["R0603", "SO8", "HDR3"])
+        XCTAssertEqual(imported.netClasses.first { $0.name == "power" }?.patterns, ["+12V"])
+
+        // linked as JSpice links its boards: bringing the board up to date again changes nothing
+        let again = PCBSync.sync(imported.circuit, board: board.copy(), library: Packages(libraries: imported.libraries))
+        XCTAssertTrue(again.report.actions.isEmpty, again.report.actions.map(\.text).joined(separator: "; "))
+        XCTAssertTrue(again.applied.isEmpty)
+    }
+
+    struct Packages: KiCadFootprintSource {
+        let libraries: [String: [String: SExpr]]
+        func footprint(_ libID: String) throws -> SExpr {
+            let parts = libID.split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let f = libraries[parts[0]]?[parts[1]] else { throw CocoaError(.fileNoSuchFile) }
+            return f.copy()
+        }
     }
 
     func testEaglePlacementKept() throws {
@@ -240,6 +330,105 @@ final class EagleSchematicTests: XCTestCase {
     </sheet>
     </sheets>
     </schematic>
+    </drawing>
+    </eagle>
+    """
+
+    static let amplifierBoard = """
+    <?xml version="1.0" encoding="utf-8"?>
+    <eagle version="9.6.2">
+    <drawing>
+    <board>
+    <plain>
+    <wire x1="0" y1="0" x2="50" y2="0" width="0" layer="20"/>
+    <wire x1="50" y1="0" x2="50" y2="30" width="0" layer="20"/>
+    <wire x1="50" y1="30" x2="0" y2="30" width="0" layer="20"/>
+    <wire x1="0" y1="30" x2="0" y2="0" width="0" layer="20"/>
+    <text x="35" y="3" size="1.5" layer="21">AMP</text>
+    <hole x="3" y="3" drill="3"/>
+    </plain>
+    <libraries>
+    <library name="test">
+    <packages>
+    <package name="R0603">
+    <description>0603 chip</description>
+    <smd name="1" x="-0.8" y="0" dx="0.9" dy="0.8" layer="1"/>
+    <smd name="2" x="0.8" y="0" dx="0.9" dy="0.8" layer="1"/>
+    <wire x1="-0.3" y1="0.5" x2="0.3" y2="0.5" width="0.127" layer="21"/>
+    <text x="-1" y="1" size="0.8" layer="25">&gt;NAME</text>
+    <text x="-1" y="-1.8" size="0.8" layer="27">&gt;VALUE</text>
+    </package>
+    <package name="SO8">
+    <smd name="1" x="-1.905" y="-2.7" dx="0.6" dy="1.5" layer="1" roundness="50"/>
+    <smd name="2" x="-0.635" y="-2.7" dx="0.6" dy="1.5" layer="1" roundness="50"/>
+    <smd name="3" x="0.635" y="-2.7" dx="0.6" dy="1.5" layer="1" roundness="50"/>
+    <smd name="4" x="1.905" y="-2.7" dx="0.6" dy="1.5" layer="1" roundness="50"/>
+    <smd name="5" x="1.905" y="2.7" dx="0.6" dy="1.5" layer="1" roundness="50"/>
+    <smd name="6" x="0.635" y="2.7" dx="0.6" dy="1.5" layer="1" roundness="50"/>
+    <smd name="7" x="-0.635" y="2.7" dx="0.6" dy="1.5" layer="1" roundness="50"/>
+    <smd name="8" x="-1.905" y="2.7" dx="0.6" dy="1.5" layer="1" roundness="50"/>
+    <wire x1="2.4" y1="1.9" x2="2.4" y2="-1.9" width="0.2" layer="51" curve="-180"/>
+    <circle x="-1.6" y="-1.2" radius="0.3" width="0" layer="21"/>
+    <text x="-2.5" y="3.8" size="1" layer="25">&gt;NAME</text>
+    </package>
+    <package name="HDR3">
+    <pad name="A1" x="0" y="2.54" drill="1" shape="square"/>
+    <pad name="A2" x="0" y="0" drill="1" shape="octagon"/>
+    <pad name="A3" x="0" y="-2.54" drill="1"/>
+    <rectangle x1="-1.27" y1="-3.81" x2="1.27" y2="3.81" layer="51"/>
+    </package>
+    </packages>
+    </library>
+    </libraries>
+    <designrules name="default">
+    <param name="mdWireWire" value="8mil"/>
+    <param name="rvPadTop" value="0.25"/>
+    <param name="rlMinPadTop" value="10mil"/>
+    <param name="rlMaxPadTop" value="20mil"/>
+    <param name="rvViaOuter" value="0.25"/>
+    <param name="rlMinViaOuter" value="8mil"/>
+    <param name="rlMaxViaOuter" value="20mil"/>
+    <param name="msWidth" value="10mil"/>
+    </designrules>
+    <classes>
+    <class number="0" name="default" width="0.254" drill="0.6"><clearance class="0" value="0.2"/></class>
+    <class number="1" name="power" width="0.5" drill="0.6"><clearance class="1" value="0.3"/></class>
+    </classes>
+    <elements>
+    <element name="R1" library="test" package="R0603" value="10k" x="10" y="10"/>
+    <element name="R2" library="test" package="R0603" value="10K" x="10" y="20" rot="R90"/>
+    <element name="R3" library="test" package="R0603" value="100k" x="20" y="10" rot="MR0"/>
+    <element name="R4" library="test" package="R0603" value="10k" x="20" y="20" rot="MR90" smashed="yes">
+    <attribute name="NAME" x="22" y="23" size="1" layer="26" rot="MR0"/>
+    </element>
+    <element name="C1" library="test" package="R0603" value="3n9" x="30" y="10"/>
+    <element name="U1" library="test" package="SO8" value="TL072CP" x="30" y="22" rot="R270"/>
+    <element name="J1" library="test" package="HDR3" value="" x="45" y="15"/>
+    </elements>
+    <signals>
+    <signal name="OUT"><contactref element="R1" pad="2"/><contactref element="U1" pad="1"/><contactref element="J1" pad="A1"/>
+    <wire x1="10.8" y1="10" x2="45" y2="17.54" width="0.254" layer="1"/>
+    </signal>
+    <signal name="N$1"><contactref element="R1" pad="1"/><contactref element="R2" pad="1"/><contactref element="U1" pad="2"/>
+    <wire x1="9.2" y1="10" x2="10" y2="19.2" width="0.254" layer="1" curve="30"/>
+    </signal>
+    <signal name="IN"><contactref element="R3" pad="1"/><contactref element="R4" pad="2"/><contactref element="C1" pad="1"/><contactref element="U1" pad="3"/>
+    <wire x1="20.8" y1="10" x2="25" y2="10" width="0.254" layer="16"/>
+    <via x="25" y="10" extent="1-16" drill="0.4"/>
+    <wire x1="25" y1="10" x2="29.2" y2="10" width="0.254" layer="1"/>
+    <wire x1="20" y1="20.8" x2="25" y2="10" width="0.254" layer="16"/>
+    </signal>
+    <signal name="+12V" class="1"><contactref element="R3" pad="2"/></signal>
+    <signal name="V+"><contactref element="U1" pad="8"/></signal>
+    <signal name="V-"><contactref element="U1" pad="4"/></signal>
+    <signal name="-12V"><contactref element="J1" pad="A2"/></signal>
+    <signal name="GND"><contactref element="R4" pad="1"/><contactref element="C1" pad="2"/><contactref element="R2" pad="2"/><contactref element="J1" pad="A3"/>
+    <polygon width="0.3" layer="16" isolate="0.3" rank="1">
+    <vertex x="1" y="1"/><vertex x="49" y="1"/><vertex x="49" y="29"/><vertex x="1" y="29"/>
+    </polygon>
+    </signal>
+    </signals>
+    </board>
     </drawing>
     </eagle>
     """

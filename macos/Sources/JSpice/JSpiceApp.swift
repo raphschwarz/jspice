@@ -61,6 +61,7 @@ struct CircuitCommands: Commands {
             Menu("Import") {
                 Button("SPICE Netlist…") { editor?.importSpice() }
                 Button("Eagle Schematic…") { editor?.importEagle() }
+                Button("Eagle Board…") { editor?.importEagleBoard() }
                 Button("Schematic from Image or PDF…") { editor?.importSchematic() }
                 Divider()
                 Button("Maker's Model…") { editor?.importMakerModel() }

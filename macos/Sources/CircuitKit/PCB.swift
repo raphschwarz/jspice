@@ -32,6 +32,14 @@ public struct PCBDesign: Codable, Hashable, Sendable {
     public var board: String?
     /// Copper layers for a new board: 2, 4 or 6
     public var copperLayers: Int = 2
+    /// Each part's terminals' pads on a package another program made the board with (an Eagle board's), by the
+    /// part's id: such a part goes on the board as that program's package, every pad where that program has it,
+    /// its units (`units`: U1A, U1B and U1's supply pins) together on one footprint (`footprints`), rather than as
+    /// JSpice would package it
+    public var pads: [String: [String: [String]]] = [:]
+    /// The value that program's board gives such a part ("TL072CP", "10K"), by the part's id: its value on the board
+    /// too, as long as it still says what the part is (a resistance, a capacitance, an inductance as it reads)
+    public var values: [String: String] = [:]
     /// Each electrolytic's + terminal ("a" or "b") as its board has it, by the part's id: settled by the circuit's resting
     /// voltages when it first goes on the board, then kept, so that a change elsewhere that moves those voltages (an
     /// oscillator's, which rest nowhere for long) never turns it round under its tracks
@@ -89,6 +97,8 @@ public struct PCBDesign: Codable, Hashable, Sendable {
         polarity = try c.decodeIfPresent([String: String].self, forKey: .polarity) ?? [:]
         ratings = try c.decodeIfPresent([String: Double].self, forKey: .ratings) ?? [:]
         synced = try c.decodeIfPresent([String: Synced].self, forKey: .synced) ?? [:]
+        pads = try c.decodeIfPresent([String: [String: [String]]].self, forKey: .pads) ?? [:]
+        values = try c.decodeIfPresent([String: String].self, forKey: .values) ?? [:]
     }
 }
 
@@ -170,6 +180,26 @@ public enum PCBNetlistBuilder {
         "Connector_PinHeader_2.54mm:PinHeader_1x" + String(format: "%02d", max(1, pins)) + "_P2.54mm_Vertical"
     }
 
+    /// A modelled part's value on a foreign package: the other program's (`given`, "TL072CP", "10K") while it still
+    /// reads as the part's own (a resistor's resistance changed here takes JSpice's), else its resistance,
+    /// capacitance or inductance, a pot's with its taper, else what it is
+    static func foreignValue(_ part: NetlistPart, given: String? = nil) -> String {
+        if let given, !given.isEmpty {
+            let quantities: [ElementKind: String] = [.resistor: "resistance", .capacitor: "capacitance", .inductor: "inductance",
+                                                     .potentiometer: "resistance"]
+            guard let quantity = quantities[part.kind] else { return given }
+            let read = part.kind == .potentiometer ? EagleSchematic.potentiometer(given)?.resistance : EagleSchematic.number(given)
+            if let read, let own = part.params[quantity], abs(read - own) <= 1e-9 * max(abs(own), 1e-15) { return given }
+        }
+        switch part.kind {
+        case .resistor: return compact(part.params["resistance"] ?? 0)
+        case .capacitor: return compact(part.params["capacitance"] ?? 0)
+        case .inductor: return compact(part.params["inductance"] ?? 0)
+        case .potentiometer: return compact(part.params["resistance"] ?? 10_000) + ((part.params["taper"] ?? 0) >= 0.5 ? " A" : " B")
+        default: return part.kind.displayName
+        }
+    }
+
     /// A value as KiCad's schematics write one: 10k, 4.7k, 100n, 10u
     public static func compact(_ value: Double) -> String {
         SI.format(value, unit: "").replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "µ", with: "u")
@@ -202,10 +232,16 @@ public enum PCBNetlistBuilder {
         let style = design.style
         var packing: [UUID: (package: String, unit: Int)] = [:]
         for (id, unit) in design.units { if let uuid = UUID(uuidString: id) { packing[uuid] = (unit.package, unit.unit) } }
-        let plan = Breadboard.plan(circuit, packing: packing)
+        // parts on another program's packages: kept out of JSpice's own packing, put on the board below
+        let foreign = Set(design.pads.keys.compactMap { UUID(uuidString: $0) })
+        for id in foreign { packing[id] = nil }
+        let plan = Breadboard.plan(circuit, packing: packing, foreign: foreign)
         let elements = Dictionary(circuit.elements.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var drafts: [Draft] = []
-        var used = Set(plan.parts.map(\.name) + plan.packs.map(\.name) + plan.generic.compactMap { $0.part?.reference(of: $0.name) })
+        // a foreign package's reference: its units' package (U1 for U1A, U1B), else the part's own name
+        func foreignReference(_ part: NetlistPart) -> String { design.units[id(part).uuidString]?.package ?? part.name }
+        var used = Set(plan.parts.map(\.name) + plan.packs.map(\.name) + plan.generic.compactMap { $0.part?.reference(of: $0.name) }
+                       + plan.foreign.map(foreignReference))
         func fresh(_ prefix: String, key: String) -> String {
             if let kept = design.references[key], !kept.isEmpty, !used.contains(kept) {
                 used.insert(kept)
@@ -401,6 +437,48 @@ public enum PCBNetlistBuilder {
                                     pins: definition.symbol.items.filter { $0.unit == u && $0.bodyStyle <= 1 }.compactMap(\.pin).flatMap(\.padNumbers))
                 }
             }
+        }
+        // parts on another program's packages (an Eagle board's): each package whole on its footprint, every pad on
+        // the net of the terminal or pin it belongs to, as that program's board has it
+        var foreignPackages: [(reference: String, parts: [NetlistPart])] = []
+        for part in plan.foreign {
+            let reference = foreignReference(part)
+            if let k = foreignPackages.firstIndex(where: { $0.reference == reference }) {
+                foreignPackages[k].parts.append(part)
+            } else {
+                foreignPackages.append((reference, [part]))
+            }
+        }
+        for package in foreignPackages {
+            let parts = package.parts.sorted { (design.units[id($0).uuidString]?.unit ?? 0) < (design.units[id($1).uuidString]?.unit ?? 0) }
+            let ids = parts.map(id)
+            var pins: [(pad: String, net: String?, function: String, type: String)] = []
+            func pin(_ pad: String, _ net: String?, _ function: String, _ type: String) {
+                if let k = pins.firstIndex(where: { $0.pad == pad }) {
+                    if pins[k].net == nil, net != nil { pins[k] = (pad, net, function, type) }
+                } else {
+                    pins.append((pad, net, function, type))
+                }
+            }
+            for part in parts {
+                if part.kind == .part {
+                    let pads = PartDefinition.pads(of: [part], reference: package.reference, boardNet: boardNet)
+                    for p in pads.pins { pin(p.pad, p.net, p.function, p.type) }
+                    notes += pads.notes
+                    joined += pads.joined
+                } else {
+                    for (terminal, numbers) in (design.pads[id(part).uuidString] ?? [:]).sorted(by: { $0.key < $1.key }) {
+                        for pad in numbers { pin(pad, part.connections[terminal], terminal, "passive") }
+                    }
+                }
+                if let unit = design.units[id(part).uuidString] { units[id(part).uuidString] = unit }
+            }
+            pins.sort { KiCadSymbol.strNumCmp($0.pad, $1.pad) < 0 }
+            let modelled = parts.first { $0.kind != .part }
+            add(reference: package.reference,
+                value: modelled.map { foreignValue($0, given: design.values[id($0).uuidString]) } ?? parts[0].part?.value ?? package.reference,
+                footprint: footprint(ids, ""), description: modelled?.kind.displayName ?? parts[0].part?.symbol.summary ?? "",
+                ids: ids, nets: pins, parts: ids)
         }
         // off the board: supplies, then sources, speakers and modules, each on a pin header
         for supply in plan.wiredSupplies {
