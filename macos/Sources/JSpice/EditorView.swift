@@ -158,8 +158,16 @@ struct EditorToolbar: ToolbarContent {
             Button {
                 simulation.toggleRunning()
             } label: {
-                Label(simulation.isRunning ? "Pause" : "Run", systemImage: simulation.isRunning ? "pause.fill" : "play.fill")
-                    .labelStyle(.titleAndIcon)
+                // (as wide as "Pause" either way, so the buttons beside it stay put when it changes)
+                Label {
+                    ZStack(alignment: .leading) {
+                        Text("Pause").hidden()
+                        Text(simulation.isRunning ? "Pause" : "Run")
+                    }
+                } icon: {
+                    Image(systemName: simulation.isRunning ? "pause.fill" : "play.fill")
+                }
+                .labelStyle(.titleAndIcon)
             }
             .help(simulation.isRunning ? "Pause the simulation (Space or ⌘↩)" : "Run the simulation (Space or ⌘↩)")
             Button {
@@ -216,13 +224,13 @@ struct EditorToolbar: ToolbarContent {
                 Button {
                     editor.pcbCommand { $0.openInKiCad() }
                 } label: {
-                    Label("Edit in KiCad", systemImage: "arrow.up.forward.app").labelStyle(.titleAndIcon)
+                    Label("Edit in KiCad", systemImage: "square.and.pencil").labelStyle(.titleAndIcon)
                 }
                 .help("Open the board in KiCad's PCB editor (⌥⌘K)")
                 Button {
                     editor.pcbCommand { $0.checkDesignRules() }
                 } label: {
-                    Label("Check Rules", systemImage: "checkmark.seal").labelStyle(.titleAndIcon)
+                    Label("Check Rules", systemImage: "checklist").labelStyle(.titleAndIcon)
                 }
                 .help("Check the board against its design rules")
             } else {
