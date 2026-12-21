@@ -1,12 +1,13 @@
-# SPICE netlists, makers' models and schematic capture
+# SPICE netlists, Eagle schematics, makers' models and schematic capture
 
 This guide covers how circuits come into JSpice from elsewhere and go out again: importing a SPICE netlist as a
-schematic, importing an op-amp's model file as its maker publishes it (and running it in place of JSpice's own model),
+schematic, opening an Eagle schematic, importing an op-amp's model file as its maker publishes it (and running it in place of JSpice's own model),
 exporting a SPICE netlist, and reading a schematic from a photo, a scan or a PDF.
 
 Everything here is in the **File ▸ Import** and **File ▸ Export** menus.
 
 - [Importing a SPICE netlist](#importing-a-spice-netlist)
+- [Opening an Eagle schematic](#opening-an-eagle-schematic)
 - [Model files and libraries](#model-files-and-libraries)
 - [Switches](#switches)
 - [Makers' models](#makers-models)
@@ -38,6 +39,34 @@ Everything here is in the **File ▸ Import** and **File ▸ Export** menus.
   `R1 a b R_NOISELESS 1k`): its R, C or L scales the value.
 - **Noiseless resistors.** A resistor at absolute zero (`T_ABS=-273.15`, as makers' macromodels mark the resistors
   that stand for no real one) or with `noisy=0` makes no thermal noise.
+
+## Opening an Eagle schematic
+
+**File ▸ Open** opens an Eagle schematic (`.sch`, the XML Eagle has written since version 6, Fusion's electronics
+included) as a new circuit, saved as a `.jspice` file; **File ▸ Import ▸ Eagle Schematic…** reads one into the window
+and lists what it assumed. Eagle's older binary files must be saved again from Eagle 6 or later first.
+
+The circuit runs as soon as it opens:
+
+- **Eagle's nets are the connections**, every pin each net touches, on every sheet (a net's name joins it across
+  sheets, as in Eagle), and the power pins of gates left off the drawing joined to the net of their name, as Eagle
+  joins them. The drawing is checked to connect exactly these nets.
+- **Parts become ones that simulate** where the symbol says what they are: resistors, capacitors, inductors, diodes,
+  Zeners, LEDs, transistors, op-amps and comparators (each gate its own, U1A and U1B, the supply gate left out),
+  potentiometers, trimmers and sliders, switches, Thonkiconn-style switched jacks and voltage regulators. The maker's
+  model is taken from the value or the device's name (`TL072CP`, `MCP6002`, `MMBT3904` as a 2N3904, `78L*` with its
+  `05` technology as a 78L05).
+- **Values are read as Eagle writes them**: `4k7`, `3n9`, `22U`, `100nF`, `1M` (mega, never SPICE's milli), `4R7`,
+  and potentiometers' tapers (`100kB` linear, `A50k` audio).
+- **Supplies come from the power flags**: each supply net whose name is a voltage (`+12V`, `-5V`, `3V3`) gets a DC
+  source, unless a regulator or an op-amp already drives it. A virtual ground nothing drives (`VGND`) is simulated as
+  ground, as JSpice's op-amps have no supply pins and swing either side of it. Ferrite beads are 0.1 Ω.
+- **Anything else keeps its Eagle symbol**, drawn as Eagle draws it with its pad numbers as terminal names, as a part
+  without a model (a microcontroller, a power header): its pins are open in the simulation.
+
+The drawing keeps Eagle's arrangement: each part where Eagle has it, turned the way its pins point, nudged aside where
+JSpice's symbol would overlap a neighbour. Nets between nearby pins are drawn as wires, long runs as labels, ground
+and supply pins with their symbols.
 
 ## Model files and libraries
 

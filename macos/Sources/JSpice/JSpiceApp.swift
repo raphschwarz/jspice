@@ -60,6 +60,7 @@ struct CircuitCommands: Commands {
         CommandGroup(replacing: .importExport) {
             Menu("Import") {
                 Button("SPICE Netlist…") { editor?.importSpice() }
+                Button("Eagle Schematic…") { editor?.importEagle() }
                 Button("Schematic from Image or PDF…") { editor?.importSchematic() }
                 Divider()
                 Button("Maker's Model…") { editor?.importMakerModel() }
