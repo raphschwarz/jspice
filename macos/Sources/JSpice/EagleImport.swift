@@ -25,17 +25,20 @@ extension EditorState {
             // its board, where it sits beside it: brought in now, or as soon as the circuit is saved
             let board = url.deletingPathExtension().appendingPathExtension("brd")
             let hasBoard = FileManager.default.fileExists(atPath: board.path)
+            var text = Self.summary(imported.notes)
+            if !hasBoard {
+                text += "\n\nIts board: save the circuit, then File ▸ Import ▸ Eagle Board… brings in the .brd, linked to these parts."
+            } else if fileURL == nil {
+                document.pendingEagleBoard = board
+                text += "\n\nIts board, \(board.lastPathComponent), comes in as soon as you save the circuit."
+            } else if let brought = importEagleBoard(from: board, report: false) {
+                // the circuit saved already: its board in too, told in the one summary
+                text += "\n\n" + brought
+            }
             let alert = NSAlert()
             alert.messageText = "Read \(Self.partCount(imported.circuit)) parts from \(url.lastPathComponent)"
-            alert.informativeText = Self.summary(imported.notes)
-                + (hasBoard ? (fileURL == nil ? "\n\nIts board, \(board.lastPathComponent), comes in as soon as you save the circuit."
-                                              : "\n\nIts board, \(board.lastPathComponent), comes in next.")
-                            : "\n\nIts board: save the circuit, then File ▸ Import ▸ Eagle Board… brings in the .brd, linked to these parts.")
+            alert.informativeText = text
             alert.runModal()
-            if hasBoard {
-                document.pendingEagleBoard = board
-                bringInPendingBoard()
-            }
         } catch {
             let alert = NSAlert()
             alert.messageText = "That schematic can't be imported"
@@ -59,16 +62,18 @@ extension EditorState {
         importEagleBoard(from: url)
     }
 
-    /// Makes the Eagle board at `url` the circuit's board, beside the circuit's file (which it needs)
-    func importEagleBoard(from url: URL) {
-        guard let boardFile = pcb.boardFile else { return }
+    /// Makes the Eagle board at `url` the circuit's board, beside the circuit's file (which it needs). With `report`
+    /// false, what was brought in is returned for a summary of the caller's rather than shown (a failure still is)
+    @discardableResult
+    func importEagleBoard(from url: URL, report: Bool = true) -> String? {
+        guard let boardFile = pcb.boardFile else { return nil }
         if FileManager.default.fileExists(atPath: boardFile.path) {
             let alert = NSAlert()
             alert.messageText = "Replace \(boardFile.lastPathComponent) with Eagle's board?"
             alert.informativeText = "The circuit already has a board. Eagle's takes its place; the board there now is lost."
             alert.addButton(withTitle: "Replace")
             alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         }
         do {
             let imported = try EagleBoard.board(from: try Data(contentsOf: url), for: circuit,
@@ -81,9 +86,12 @@ extension EditorState {
             let linked = footprints.filter { $0.path != nil }.count
             var lines = ["\(linked) of \(footprints.count) footprints linked to the schematic's parts; \(imported.board.tracks.count) tracks, \(imported.board.vias.count) vias, \(imported.board.zones.count) pours."]
             lines += imported.notes.prefix(8).map { "• " + $0 }
-            tell("Brought in \(url.lastPathComponent) as \(boardFile.lastPathComponent)", lines.joined(separator: "\n"))
+            let title = "Brought in \(url.lastPathComponent) as \(boardFile.lastPathComponent)"
+            if report { tell(title, lines.joined(separator: "\n")) }
+            return ([title + ":"] + lines).joined(separator: "\n")
         } catch {
             tell("That board can't be imported", "\(error)")
+            return nil
         }
     }
 

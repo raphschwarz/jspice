@@ -77,6 +77,8 @@ extension EditorView {
             if let window = NSApp.keyWindow, let opened = NSDocumentController.shared.document(for: window), opened.fileURL == nil {
                 opened.displayName = source.deletingPathExtension().lastPathComponent
             }
+            // a file that came over whole, with no board to wait for, just opens
+            guard !notes.isEmpty || board != nil else { return }
             let alert = NSAlert()
             alert.messageText = "Opened a copy of \(source.lastPathComponent)"
             var text = notes.isEmpty ? "" : EditorState.summary(notes) + "\n\n"
