@@ -50,7 +50,7 @@ discharged.
 ### What the schematic shows
 
 - **Voltages are coloured:** green positive, red negative, grey at 0 V.
-- **Current flows as dots** (**View ▸ Current Flow**, or **Current** in the toolbar, turns them on and off).
+- **Current flows as dots** (**View ▸ Current Flow**, or **Show ▸ Current Flow** in the toolbar, turns them on and off).
 - **LEDs and lamps glow.**
 - **Memristors show their internal state.**
 
@@ -64,7 +64,7 @@ JSpice runs in real time when possible:
   says so.
 - If a circuit is too heavy to keep up, it runs as fast as it can and the status bar shows how far behind it is.
 
-You can also set the speed yourself, from the speed menu in the middle of the toolbar; **Automatic** goes back to
+You can also set the speed yourself, from the speed menu beside Run and Reset in the toolbar; **Automatic** goes back to
 letting JSpice choose.
 
 ### Interacting while it runs

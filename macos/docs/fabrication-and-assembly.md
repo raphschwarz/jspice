@@ -58,7 +58,7 @@ the zip is what you upload.
 By default the files are made by KiCad's command line, `kicad-cli`, which also runs KiCad's design rules check;
 what it finds is shown in the PCB view.
 
-With **Without KiCad** in that menu, JSpice writes the Gerbers and their job file, the Excellon drill files, the
+With **Use KiCad** turned off in that menu, JSpice writes the Gerbers and their job file, the Excellon drill files, the
 position file, the drill maps and the drawings itself, with KiCad's own plotters (Gerber, SVG and PDF, its stroke
 font set in the PDF as KiCad sets it) and writers brought over from KiCad 10. Only the STEP model and the picture
 of the board need KiCad.

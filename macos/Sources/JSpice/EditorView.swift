@@ -153,21 +153,21 @@ struct EditorToolbar: ToolbarContent {
     @ObservedObject var simulation: SimulationController
 
     var body: some ToolbarContent {
+        // the simulation, all in one group on the left: run and reset, its speed and its sound
         ToolbarItemGroup(placement: .navigation) {
             Button {
                 simulation.toggleRunning()
             } label: {
                 Label(simulation.isRunning ? "Pause" : "Run", systemImage: simulation.isRunning ? "pause.fill" : "play.fill")
+                    .labelStyle(.titleAndIcon)
             }
-            .help(simulation.isRunning ? "Pause the simulation (Space)" : "Run the simulation (Space)")
+            .help(simulation.isRunning ? "Pause the simulation (Space or ⌘↩)" : "Run the simulation (Space or ⌘↩)")
             Button {
                 simulation.reset()
             } label: {
                 Label("Reset", systemImage: "backward.end.fill")
             }
-            .help("Restart from time zero, with capacitors discharged")
-        }
-        ToolbarItem(placement: .principal) {
+            .help("Restart from time zero, with capacitors discharged (⇧⌘↩)")
             Menu {
                 Button("Automatic") { editor.updateSettings { $0.autoSpeed = true } }
                 Divider()
@@ -184,49 +184,69 @@ struct EditorToolbar: ToolbarContent {
                     .labelStyle(.titleAndIcon)
             }
             .help("How fast circuit time runs compared with real time")
-        }
-        ToolbarItemGroup(placement: .primaryAction) {
             Toggle(isOn: Binding(get: { simulation.soundOn }, set: { simulation.setSound($0) })) {
                 Label("Sound", systemImage: simulation.soundOn ? "speaker.wave.2.fill" : "speaker.slash")
             }
             .disabled(!simulation.hasSpeaker)
             .help(simulation.hasSpeaker ? "Listen to the speaker: runs the circuit in real time at audio rate"
                                         : "Add a speaker to the circuit to listen to it")
+        }
+        // the five views, by name, in the middle
+        ToolbarItem(placement: .principal) {
             Picker("View", selection: $editor.board) {
-                Label("Schematic", systemImage: "point.3.connected.trianglepath.dotted").help("The schematic (⌘1)")
-                    .tag(BoardKind.schematic)
-                Label("Breadboard", systemImage: "circle.grid.3x3").help("The circuit built on a solderless breadboard (⌘2)")
-                    .tag(BoardKind.breadboard)
-                Label("Stripboard", systemImage: "line.3.horizontal").help("The circuit built on stripboard, with its bill of materials (⌘3)")
-                    .tag(BoardKind.stripboard)
-                Label("Perfboard", systemImage: "circle.grid.2x2").help("The circuit built on perfboard, with its bill of materials (⌘4)")
-                    .tag(BoardKind.perfboard)
-                Label("PCB", systemImage: "cpu").help("The circuit's printed circuit board (⌘5)")
-                    .tag(BoardKind.pcb)
+                Text("Schematic").help("The schematic (⌘1)").tag(BoardKind.schematic)
+                Text("Breadboard").help("The circuit built on a solderless breadboard (⌘2)").tag(BoardKind.breadboard)
+                Text("Stripboard").help("The circuit built on stripboard, with its bill of materials (⌘3)").tag(BoardKind.stripboard)
+                Text("Perfboard").help("The circuit built on perfboard, with its bill of materials (⌘4)").tag(BoardKind.perfboard)
+                Text("PCB").help("The circuit's printed circuit board (⌘5)").tag(BoardKind.pcb)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .help("Show the schematic, the circuit built on a solderless breadboard, stripboard or perfboard, or its printed circuit board (⌘1 to ⌘5)")
-            // (what the schematic shows: of no use to a board, which has zoom and options of its own in its bar; the
-            // schematic's zoom is on its canvas, and in the View menu)
-            let onSchematic = editor.board == .schematic || editor.circuit.elements.isEmpty
-            Toggle(isOn: $editor.showPanel) {
-                Label("Panel", systemImage: "slider.horizontal.3")
+        }
+        // on the right, what the view shown needs, then the inspector
+        ToolbarItemGroup(placement: .primaryAction) {
+            if editor.board == .pcb {
+                Button {
+                    editor.pcbCommand { board in Task { await board.update() } }
+                } label: {
+                    Label("Update from Schematic", systemImage: "arrow.triangle.2.circlepath").labelStyle(.titleAndIcon)
+                }
+                .help("Bring the schematic's changes to the board (⌥⌘U)")
+                Button {
+                    editor.pcbCommand { $0.openInKiCad() }
+                } label: {
+                    Label("Edit in KiCad", systemImage: "arrow.up.forward.app").labelStyle(.titleAndIcon)
+                }
+                .help("Open the board in KiCad's PCB editor (⌥⌘K)")
+                Button {
+                    editor.pcbCommand { $0.checkDesignRules() }
+                } label: {
+                    Label("Check Rules", systemImage: "checkmark.seal").labelStyle(.titleAndIcon)
+                }
+                .help("Check the board against its design rules")
+            } else {
+                Button {
+                    editor.showQuickAdd = true
+                } label: {
+                    Label("Add Part", systemImage: "plus").labelStyle(.titleAndIcon)
+                }
+                .help("Find a part by name and place it (⌘K)")
+                // (what the schematic shows: of no use to a board, which has options of its own in its bar)
+                if editor.board == .schematic || editor.circuit.elements.isEmpty {
+                    Menu {
+                        Section("On the Schematic") {
+                            Toggle("Front Panel", isOn: $editor.showPanel)
+                            Toggle("Current Flow", isOn: $editor.showCurrent)
+                            Toggle("Part Names and Values", isOn: $editor.showValues)
+                        }
+                    } label: {
+                        Label("Show", systemImage: "eye").labelStyle(.titleAndIcon)
+                    }
+                    .help("Show the front panel, current flow as moving dots, and part names and values")
+                }
             }
-            .disabled(!onSchematic)
-            .help("Show the front panel: knobs and switches for the circuit's potentiometers and switches")
-            Toggle(isOn: $editor.showCurrent) {
-                Label("Current", systemImage: "bolt.fill")
-            }
-            .disabled(!onSchematic)
-            .help("Show current flow as moving dots")
-            Toggle(isOn: $editor.showValues) {
-                Label("Values", systemImage: "textformat.123")
-            }
-            .disabled(!onSchematic)
-            .help("Show part names and values")
-            Button {
-                editor.showInspector.toggle()
-            } label: {
+            Toggle(isOn: $editor.showInspector) {
                 Label("Inspector", systemImage: "sidebar.trailing")
             }
             .help("Show or hide the inspector (⌥⌘I)")
