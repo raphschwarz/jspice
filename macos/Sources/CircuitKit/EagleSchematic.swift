@@ -146,6 +146,9 @@ public enum EagleSchematic {
 
     struct Library {
         var name: String
+        /// Its name for its packages' footprints: its name, or where another library of the file has that name too
+        /// (Eagle's managed libraries, told apart by their URNs), its name and its URN's number
+        var label: String
         var symbols: [String: Symbol]
         var deviceSets: [String: DeviceSet]
     }
@@ -244,8 +247,13 @@ public enum EagleSchematic {
                     sets[set["name"] ?? ""] = DeviceSet(name: set["name"] ?? "", prefix: set["prefix"] ?? "", gates: gates, devices: devices,
                                                        userValue: set["uservalue"] == "yes")
                 }
-                libraries[Self.libraryKey(name, library["urn"])] = Library(name: name, symbols: symbols, deviceSets: sets)
+                libraries[Self.libraryKey(name, library["urn"])] = Library(name: name, label: name, symbols: symbols, deviceSets: sets)
             }
+            let labels = EagleSchematic.libraryLabels(libraries.keys.map { key in
+                let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+                return (parts[0], parts.count > 1 ? parts[1] : nil)
+            })
+            for (key, label) in labels { libraries[key]?.label = label }
         }
 
         mutating func readParts() {
@@ -340,6 +348,17 @@ public enum EagleSchematic {
     /// A value as Eagle's parts give it: "4k7", "3n9", "2.4K", "22U", "100nF", "1M" (mega: Eagle values are never
     /// SPICE's milli), "4R7", "0.1uF"
     static func number(_ text: String) -> Double? {
+        // a rating, a tolerance or a dielectric after the value: "10u/25V", "100n 50V", "22uF 16V", "1k 1%", "100n X7R"
+        let words = text.split(whereSeparator: { $0 == "/" || $0 == " " }).map { String($0).uppercased() }
+        func isRating(_ word: String) -> Bool {
+            word.range(of: #"^[0-9.]+(V|VDC|%|W|MW)$"#, options: .regularExpression) != nil
+                || ["X7R", "X5R", "X7S", "Y5V", "NP0", "NPO", "C0G", "COG", "FILM", "MLCC", "ELKO", "TANT", "BP", "NP"].contains(word)
+        }
+        if words.count > 1, words.dropFirst().allSatisfy(isRating) { return quantity(String(words[0])) }
+        return quantity(text)
+    }
+
+    static func quantity(_ text: String) -> Double? {
         var s = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
         for unit in ["OHMS", "OHM", "Ω", "Ω", "HZ"] where s.uppercased().hasSuffix(unit) { s = String(s.dropLast(unit.count)) }
         s = s.replacingOccurrences(of: " ", with: "")
@@ -446,6 +465,17 @@ public enum EagleSchematic {
 
     /// A footprint's name for an Eagle library's package: "Eagle_TomW:R0603" (KiCad's library nicknames take letters,
     /// digits, - and _)
+    /// Each library's label for its footprints (`Library.label`), by `Reader.libraryKey`
+    static func libraryLabels(_ libraries: [(name: String, urn: String?)]) -> [String: String] {
+        let counts = Dictionary(libraries.map { ($0.name, 1) }, uniquingKeysWith: +)
+        var labels: [String: String] = [:]
+        for (name, urn) in libraries {
+            let number = urn.map { String($0.reversed().prefix { $0.isNumber }.reversed()) } ?? ""
+            labels[Reader.libraryKey(name, urn)] = (counts[name] ?? 0) > 1 && !number.isEmpty ? "\(name)_\(number)" : name
+        }
+        return labels
+    }
+
     static func footprintID(library: String, package: String) -> String {
         let clean = String(library.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" })
             .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
@@ -477,7 +507,7 @@ public enum EagleSchematic {
                 || s.hasPrefix("GND")
         }
 
-        /// A supply's voltage from its net's name: "+12V", "-5V", "5V", "3V3", "+3.3V"; VCC and VDD are taken as 5 V
+        /// A supply's voltage from its net's name: "+12V", "-5V", "5V", "3V3", "+3.3V" (VCC or VDD say none: left undriven)
         static func supplyVoltage(_ name: String) -> Double? {
             let s = normalized(name)
             if let match = s.range(of: #"^([+-]?)(\d+)(?:[V.](\d+))?V?$"#, options: .regularExpression), match == s.startIndex..<s.endIndex {
@@ -661,7 +691,7 @@ public enum EagleSchematic {
                           modelled: Bool = false) {
             let transform = Transform(x: instance.x, y: instance.y, rotation: instance.rotation)
             let device = set.devices[part.device]
-            let footprint = device?.package.map { EagleSchematic.footprintID(library: reader.libraries[part.library]?.name ?? "", package: $0) }
+            let footprint = device?.package.map { EagleSchematic.footprintID(library: reader.libraries[part.library]?.label ?? "", package: $0) }
             func place(_ pin: Pin) -> (x: Double, y: Double) {
                 let p = transform.apply(pin.x, pin.y)
                 return (p.x / 2.54, -p.y / 2.54)
@@ -753,6 +783,14 @@ public enum EagleSchematic {
                 } else {
                     let label = [value, set.name].first { !$0.isEmpty } ?? name
                     unmodelled.append("\(name) (\(label))")
+                }
+                if kind == .opAmp, let rails = supplyRails(of: part, set: set) {
+                    // the output swings within the supplies it is on, short of them by what the maker's model is
+                    // (written for ±15 V, or for a single supply twice its midpoint): an MCP6002 on 5 V, a TL072 on ±12 V
+                    let midpoint = params["midpoint"] ?? 0, limit = params["limit"] ?? 15
+                    let half = midpoint > 0.5 ? midpoint : max(15, limit)
+                    params["midpoint"] = (rails.high + rails.low) / 2
+                    params["limit"] = max((rails.high - rails.low) / 2 - max(half - limit, 0), 0.1)
                 }
                 let signal = symbol.pins.filter { $0.direction != "pwr" }
                 wire("minus", find(signal, #"^(-|−|-IN|IN-|INV|INN|-INPUT|IN−)[A-D0-9]?$"#)?.name)
@@ -869,6 +907,26 @@ public enum EagleSchematic {
                                footprint: footprint, offBoard: footprint == nil))
         }
 
+        /// The supplies a part's power pins are on, where their nets' names say their voltages (+12V, -12V, 5V, GND): an
+        /// op-amp's, whichever of its gates draws them
+        func supplyRails(of part: Part, set: DeviceSet) -> (high: Double, low: Double)? {
+            var volts: [Double] = []
+            for gate in set.gates {
+                for pin in reader.libraries[part.library]?.symbols[gate.symbol]?.pins ?? [] where pin.direction == "pwr" {
+                    guard let net = net(part: part.name, gate: gate.name, pin: pin) else { continue }
+                    if Topology.isGroundName(net) || Self.isGroundNet(net) {
+                        volts.append(0)
+                    } else if let v = Self.supplyVoltage(net) {
+                        volts.append(v)
+                    } else {
+                        return nil
+                    }
+                }
+            }
+            guard let high = volts.max(), let low = volts.min(), high > low else { return nil }
+            return (high, low)
+        }
+
         /// A part's name with the value Eagle gives it, for a note
         static func quoted(_ name: String, _ value: String) -> String {
             value.isEmpty ? "\(name) (no value)" : "\(name) (\"\(value)\")"
@@ -904,7 +962,7 @@ public enum EagleSchematic {
             symbol[field: "Reference"] = set.prefix.isEmpty ? String(part.name.prefix { $0.isLetter }) : set.prefix
             symbol[field: "Value"] = Builder.shownValue(part, set)
             symbol[field: "Description"] = "Eagle: \(library?.name ?? "") \(set.name) \(part.device)" + (device?.package.map { ", package \($0)" } ?? "")
-            if let package = device?.package { symbol[field: "Footprint"] = EagleSchematic.footprintID(library: library?.name ?? "", package: package) }
+            if let package = device?.package { symbol[field: "Footprint"] = EagleSchematic.footprintID(library: library?.label ?? "", package: package) }
             symbol.unitCount = max(set.gates.count, 1)
             var showNames = false, showNumbers = false
             for (index, gate) in set.gates.enumerated() {

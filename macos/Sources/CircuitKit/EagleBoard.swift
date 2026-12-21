@@ -173,8 +173,10 @@ public enum EagleBoard {
         var copperLayers = 2
         /// Where Eagle's origin is on KiCad's page, and Eagle's y up turned to KiCad's y down
         var origin = (x: 100.0, y: 150.0)
-        /// Eagle's packages, by library and package name
+        /// Eagle's packages, by library (`EagleSchematic.Reader.libraryKey`) and package name
         var packages: [String: [String: XMLTree.Node]] = [:]
+        /// Each library's label for its footprints, as the schematic's (`EagleSchematic.libraryLabels`)
+        var labels: [String: String] = [:]
         var footprints: [String: SExpr] = [:]
 
         init(board: XMLTree.Node) {
@@ -182,12 +184,16 @@ public enum EagleBoard {
             for param in board.first("designrules")?.all("param") ?? [] {
                 if let name = param["name"], let value = param["value"] { rules[name] = value }
             }
+            var names: [(name: String, urn: String?)] = []
             for library in board.first("libraries")?.all("library") ?? [] {
                 guard let name = library["name"] else { continue }
+                let key = EagleSchematic.Reader.libraryKey(name, library["urn"])
+                names.append((name, library["urn"]))
                 for package in library.first("packages")?.all("package") ?? [] {
-                    if let p = package["name"] { packages[name, default: [:]][p] = package }
+                    if let p = package["name"] { packages[key, default: [:]][p] = package }
                 }
             }
+            labels = EagleSchematic.libraryLabels(names)
         }
 
         func rule(_ name: String, _ fallback: Double) -> Double {
@@ -196,6 +202,15 @@ public enum EagleBoard {
 
         func ratio(_ name: String, _ fallback: Double) -> Double {
             rules[name].flatMap { $0.split(separator: " ").first.map(String.init) }.flatMap(Double.init) ?? fallback
+        }
+
+        /// An element's library: its key among `packages` and its label, nil where the board has no package for it
+        func library(of element: XMLTree.Node) -> (key: String, label: String)? {
+            guard let name = element["library"] else { return nil }
+            var key = EagleSchematic.Reader.libraryKey(name, element["library_urn"])
+            if packages[key] == nil { key = name }
+            guard packages[key] != nil else { return nil }
+            return (key, labels[key] ?? name)
         }
 
         func point(_ x: Double, _ y: Double) -> KiCadPoint { KiCadPoint(x + origin.x, origin.y - y) }
@@ -242,8 +257,8 @@ public enum EagleBoard {
             // Eagle's packages as footprints, under the names the schematic's parts have for them
             var libraries: [String: [String: SExpr]] = [:]
             for element in elements {
-                guard let library = element["library"], let name = element["package"], let package = packages[library]?[name] else { continue }
-                let id = EagleSchematic.footprintID(library: library, package: name)
+                guard let library = library(of: element), let name = element["package"], let package = packages[library.key]?[name] else { continue }
+                let id = EagleSchematic.footprintID(library: library.label, package: name)
                 guard footprints[id] == nil else { continue }
                 let footprint = self.footprint(package, name: id)
                 footprints[id] = footprint
@@ -271,9 +286,9 @@ public enum EagleBoard {
             for element in elements {
                 guard let name = element["name"] else { continue }
                 var footprint = byReference[name]
-                if footprint == nil, let library = element["library"], let package = element["package"],
-                   let source = footprints[EagleSchematic.footprintID(library: library, package: package)] {
-                    let node = KiCadFootprintLibrary.placeable(source.copy(), libID: EagleSchematic.footprintID(library: library, package: package),
+                if footprint == nil, let library = library(of: element), let package = element["package"],
+                   let source = footprints[EagleSchematic.footprintID(library: library.label, package: package)] {
+                    let node = KiCadFootprintLibrary.placeable(source.copy(), libID: EagleSchematic.footprintID(library: library.label, package: package),
                                                                reference: name, value: element["value"] ?? "", at: .zero)
                     made.add(node)
                     let added = KiCadFootprint(node, board: made)
@@ -306,11 +321,14 @@ public enum EagleBoard {
             }
 
             // the board's own drawing: its outline, silkscreen, texts and holes
+            // (named as no part is: a schematic's mounting holes are often H1, H2)
+            var taken = Set(made.footprints.map(\.reference))
             var holes = 0
             for item in plain {
                 switch item.name {
                 case "hole":
-                    holes += 1
+                    repeat { holes += 1 } while taken.contains("H\(holes)")
+                    taken.insert("H\(holes)")
                     made.add(hole(item, reference: "H\(holes)"))
                 case "polygon" where ["41", "42", "43"].contains(item["layer"] ?? ""):
                     let layers = item["layer"] == "41" ? ["F.Cu"] : item["layer"] == "42" ? ["B.Cu"] : ["F.Cu", "B.Cu"]

@@ -10,12 +10,13 @@ final class EagleSchematicTests: XCTestCase {
     func testValuesAsEagleWritesThem() {
         let cases: [(String, Double)] = [("10k", 10e3), ("4k7", 4.7e3), ("3n9", 3.9e-9), ("22U", 22e-6), ("100nF", 100e-9), ("1M", 1e6),
                                          ("2.4K", 2.4e3), ("4R7", 4.7), ("470", 470), ("0.1uF", 0.1e-6), ("1u", 1e-6), ("100pF", 100e-12),
-                                         ("10 k", 10e3), ("47K", 47e3), ("1MEG", 1e6), ("10uH", 10e-6)]
+                                         ("10 k", 10e3), ("47K", 47e3), ("1MEG", 1e6), ("10uH", 10e-6),
+                                         ("10u/25V", 10e-6), ("100n 50V", 100e-9), ("22uF 16V", 22e-6), ("1k 1%", 1e3), ("100n X7R", 100e-9)]
         for (text, value) in cases {
             guard let read = EagleSchematic.number(text) else { return XCTFail("\(text) not read") }
             XCTAssertEqual(read, value, accuracy: value * 1e-9, text)
         }
-        for text in ["C", "", "R-EU", "SLIDER_35MM-3021N", "4.7k7"] { XCTAssertNil(EagleSchematic.number(text), text) }
+        for text in ["C", "", "R-EU", "SLIDER_35MM-3021N", "4.7k7", "C 50V"] { XCTAssertNil(EagleSchematic.number(text), text) }
     }
 
     func testPotentiometerTapers() {
@@ -203,6 +204,41 @@ final class EagleSchematicTests: XCTestCase {
         XCTAssertEqual(r1.a.y, r1.b.y)
         // and the op-amp is right of the divider, as in Eagle
         XCTAssertGreaterThan(element("U1A").a.x, r3.a.x)
+    }
+
+    /// An op-amp swings within the supplies its power pins are on: a TL072 on ±12 V short of them as on ±15 V, on a
+    /// single 5 V supply about its half
+    func testOpAmpSwingsWithinItsSupplies() throws {
+        func amp(_ plus: String, _ minus: String) throws -> Element {
+            let text = Self.amplifier.replacingOccurrences(of: "\"V+\"", with: "\"\(plus)\"").replacingOccurrences(of: "\"V-\"", with: "\"\(minus)\"")
+            return try XCTUnwrap(EagleSchematic.circuit(from: Data(text.utf8)).circuit.elements.first { $0.name == "U1A" })
+        }
+        let split = try amp("+12V", "-12V")
+        XCTAssertEqual(split.params["midpoint"] ?? 99, 0, accuracy: 1e-9)
+        XCTAssertEqual(split.params["limit"] ?? 0, 10.5, accuracy: 1e-9)
+        let single = try amp("5V", "GND")
+        XCTAssertEqual(single.params["midpoint"] ?? 0, 2.5, accuracy: 1e-9)
+        XCTAssertEqual(single.params["limit"] ?? 0, 1, accuracy: 1e-9)
+        // supplies whose voltage the names don't give: the model as it is
+        XCTAssertEqual(try amp("V+", "V-").params["limit"], ElementKind.opAmp.model(named: "TL072")?.values["limit"])
+    }
+
+    /// Two libraries of one name (Eagle's managed libraries, told apart by their URNs): each package its own
+    /// footprint, the schematic's and the board's alike
+    func testLibrariesOfOneName() throws {
+        func twice(_ text: String, element: String) -> String {
+            text.replacingOccurrences(of: "<library name=\"test\">", with: "<library name=\"test\" urn=\"urn:adsk.eagle:library:7\">")
+                .replacingOccurrences(of: "</libraries>", with: "<library name=\"test\" urn=\"urn:adsk.eagle:library:9\"><packages><package name=\"SO8\"/></packages></library>\n</libraries>")
+                .replacingOccurrences(of: "<\(element) name=\"U1\" library=\"test\"", with: "<\(element) name=\"U1\" library=\"test\" library_urn=\"urn:adsk.eagle:library:7\"")
+        }
+        let circuit = try EagleSchematic.circuit(from: Data(twice(Self.amplifier, element: "part").utf8)).circuit
+        let u1 = try XCTUnwrap(PCBNetlistBuilder.netlist(circuit).netlist.components.first { $0.reference == "U1" })
+        XCTAssertEqual(u1.footprint, "Eagle_test_7:SO8")
+        let imported = try EagleBoard.board(from: Data(twice(Self.amplifierBoard, element: "element").utf8), for: circuit, title: "amp")
+        let footprint = try XCTUnwrap(imported.board.footprints.first { $0.reference == "U1" })
+        XCTAssertEqual(footprint.libID, "Eagle_test_7:SO8")
+        XCTAssertEqual(footprint.pads.count, 8)
+        XCTAssertNotNil(imported.libraries["Eagle_test_7"]?["SO8"])
     }
 
     func testNotEagle() {
