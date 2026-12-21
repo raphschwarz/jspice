@@ -66,6 +66,10 @@ enum SymbolIcons {
             // lower, to leave room for the wiper above
             element = Element(kind: kind, a: .zero, b: GridPoint(4, 0))
             (a, b, unit) = (CGPoint(x: 2, y: 15), CGPoint(x: 32, y: 15), 6.5)
+        case .text:
+            // a note: a couple of letters
+            element = Element(kind: kind, name: "Aa", a: .zero, b: GridPoint(1, 0))
+            (a, b, unit) = (CGPoint(x: 8, y: 11), CGPoint(x: 18, y: 11), 16)
         default:
             element = Element(kind: kind, a: .zero, b: GridPoint(4, 0), closed: false)
             (a, b, unit) = (CGPoint(x: 2, y: 13), CGPoint(x: 32, y: 13), 6.5)

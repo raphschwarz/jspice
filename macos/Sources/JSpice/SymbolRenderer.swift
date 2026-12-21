@@ -76,7 +76,7 @@ enum SymbolRenderer {
     /// Length of the drawn body along the element, in grid units; the rest is leads
     static func bodyLength(_ kind: ElementKind) -> CGFloat {
         switch kind {
-        case .wire, .ground, .netLabel, .nmos, .pmos, .npn, .pnp, .njfet, .pjfet, .opAmp, .ota, .timer555, .multiplier, .delayLine, .vactrol,
+        case .wire, .ground, .netLabel, .text, .nmos, .pmos, .npn, .pnp, .njfet, .pjfet, .opAmp, .ota, .timer555, .multiplier, .delayLine, .vactrol,
              .comparator, .vco, .vcf, .envelope, .vca, .sampleHold, .divider, .atmega328p, .atmega2560, .attiny85, .rp2040, .stm32f405, .stm32f373, .stm32f103,
              .logicGate, .flipFlop, .decadeCounter, .binaryCounter, .shiftRegister, .shiftIn, .ledDriver, .analogMux, .analogSelector, .pll, .dac, .dualDac, .spiAdc, .i2cDac, .i2sDac, .codec, .cvDac, .digitalDelay,
              .port, .block, .part, .triode, .pentode, .transformer, .behavioralSource,
@@ -103,6 +103,8 @@ enum SymbolRenderer {
             drawGround(at: a, toward: b, unit: u, style: style, in: ctx)
         case .netLabel:
             drawNetLabel(element.name, at: a, toward: b, unit: u, style: style, in: ctx)
+        case .text:
+            drawNote(element, at: a, unit: u, style: style, in: ctx)
         case .port:
             // a block's pin: a tag like a net label's, marked as a port
             drawNetLabel("▸ " + (element.name.isEmpty ? "port" : element.name), at: a, toward: b, unit: u, style: style, in: ctx)
@@ -376,7 +378,7 @@ enum SymbolRenderer {
             path.move(to: CGPoint(x: x0 + 0.2 * u, y: 0.2 * u))
             path.addLine(to: CGPoint(x: x0 + 0.2 * u, y: -0.2 * u))
             path.addLine(to: CGPoint(x: x0 + 0.6 * u, y: -0.2 * u))
-        case .wire, .ground, .netLabel, .port, .block, .part, .behavioralSource, .nmos, .pmos, .npn, .pnp, .njfet, .pjfet, .opAmp, .ota, .timer555, .multiplier, .delayLine, .vactrol,
+        case .wire, .ground, .netLabel, .text, .port, .block, .part, .behavioralSource, .nmos, .pmos, .npn, .pnp, .njfet, .pjfet, .opAmp, .ota, .timer555, .multiplier, .delayLine, .vactrol,
              .comparator, .vco, .vcf, .envelope, .vca, .sampleHold, .divider, .atmega328p, .atmega2560, .attiny85, .rp2040, .stm32f405, .stm32f373, .stm32f103,
              .logicGate, .flipFlop, .decadeCounter, .binaryCounter, .shiftRegister, .shiftIn, .ledDriver, .analogMux, .analogSelector, .pll, .dac, .dualDac, .spiAdc, .i2cDac, .i2sDac, .codec, .cvDac, .digitalDelay,
              .triode, .pentode, .transformer,
@@ -437,9 +439,12 @@ enum SymbolRenderer {
                 let wave: [(CGFloat, CGFloat)] = [(-0.45, 0.25), (-0.25, 0.25), (-0.25, -0.25), (0.25, -0.25), (0.25, 0.25), (0.45, 0.25)]
                 glyph.addLines(between: wave.map { CGPoint(x: mid.x + $0.0 * u, y: mid.y + $0.1 * u) })
             } else if kind == .acVoltage {
+                let raw = element[param: "shape"]
+                let shape = raw.isFinite ? min(max(Int(raw.rounded()), 0), 2) : 0
                 for i in 0...24 {
                     let t = CGFloat(i) / 24
-                    let point = CGPoint(x: mid.x - 0.5 * u + t * u, y: mid.y - 0.28 * u * sin(2 * .pi * t))
+                    let level = shape == 0 ? sin(2 * .pi * t) : CGFloat(Simulator.wave(shape, at: 2 * .pi * Double(t)))
+                    let point = CGPoint(x: mid.x - 0.5 * u + t * u, y: mid.y - 0.28 * u * level)
                     if i == 0 { glyph.move(to: point) } else { glyph.addLine(to: point) }
                 }
             } else {
@@ -1384,6 +1389,44 @@ enum SymbolRenderer {
         ctx.restoreGState()
     }
 
+    /// A text note's lines, their widths and the box around them: the first line is centred on `a` and starts there
+    static func noteLayout(_ element: Element, at a: CGPoint, unit u: CGFloat)
+        -> (lines: [String], widths: [CGFloat], size: CGFloat, lineHeight: CGFloat, box: CGRect) {
+        let raw = element[param: "size"]
+        let scale = raw.isFinite && raw > 0 ? CGFloat(raw) : 1
+        let size = max(4, 0.7 * u * scale)
+        let words = element.name.isEmpty ? "Text" : element.name
+        let lines = words.components(separatedBy: .newlines)
+        let font = Self.font(size: size, bold: false)
+        let widths = lines.map { line -> CGFloat in
+            let attributed = NSAttributedString(string: line, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+            return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attributed), nil, nil, nil))
+        }
+        let lineHeight = size * 1.3
+        let pad = 0.2 * u
+        let box = CGRect(x: a.x - pad, y: a.y - lineHeight / 2 - pad / 2, width: (widths.max() ?? 0) + 2 * pad,
+                         height: lineHeight * CGFloat(lines.count) + pad)
+        return (lines, widths, size, lineHeight, box)
+    }
+
+    /// A note on the schematic: its words, upright whatever way it was placed. Drawn see-through (as the selection
+    /// glow and the part about to be placed are) it shows its box instead, so a note can be seen as one thing.
+    private static func drawNote(_ element: Element, at a: CGPoint, unit u: CGFloat, style: SymbolStyle, in ctx: CGContext) {
+        let layout = noteLayout(element, at: a, unit: u)
+        if style.fill.a < 1 {
+            ctx.saveGState()
+            ctx.addPath(CGPath(roundedRect: layout.box, cornerWidth: 0.2 * u, cornerHeight: 0.2 * u, transform: nil))
+            ctx.setFillColor(style.fill.withAlpha(style.fill.a * 0.5).cgColor)
+            ctx.fillPath()
+            ctx.restoreGState()
+            if style.lineWidth > 3 * max(1.3, u * 0.12) { return }
+        }
+        for (i, line) in layout.lines.enumerated() where !line.isEmpty {
+            drawText(line, at: CGPoint(x: a.x, y: a.y + CGFloat(i) * layout.lineHeight), size: layout.size, color: style.fill,
+                     anchor: 0, in: ctx)
+        }
+    }
+
     /// The potentiometer's wiper: an arrow from its terminal to the resistor
     private static func drawWiper(from wiper: CGPoint, toward middle: CGPoint, unit u: CGFloat, style: SymbolStyle, in ctx: CGContext) {
         let dx = middle.x - wiper.x
@@ -1416,6 +1459,19 @@ enum SymbolRenderer {
     /// Segments that represent the element for hit testing, in screen coordinates
     static func segments(_ element: Element, a: CGPoint, b: CGPoint, posts: [CGPoint], unit u: CGFloat) -> [(CGPoint, CGPoint)] {
         switch element.kind {
+        case .text:
+            // a click anywhere on the words: the box's edges and a line through each line of text
+            let layout = noteLayout(element, at: a, unit: u)
+            let box = layout.box
+            var lines = [(CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY)),
+                         (CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)),
+                         (CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.minX, y: box.maxY)),
+                         (CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.maxX, y: box.maxY))]
+            for (i, width) in layout.widths.enumerated() {
+                let y = a.y + CGFloat(i) * layout.lineHeight
+                lines.append((CGPoint(x: a.x, y: y), CGPoint(x: a.x + max(width, layout.lineHeight), y: y)))
+            }
+            return lines
         case .ground:
             let length = max(hypot(b.x - a.x, b.y - a.y), 1)
             let end = CGPoint(x: a.x + (b.x - a.x) / length * u, y: a.y + (b.y - a.y) / length * u)

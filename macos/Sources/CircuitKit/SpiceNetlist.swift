@@ -977,6 +977,18 @@ public enum SpiceNetlist {
                 lines.append("\(device("L", name)) \(n("a")) \(n("b")) \(f(max(p("inductance"), 1e-15)))")
             case .dcVoltage:
                 lines.append("\(device("V", name)) \(n("plus")) \(n("minus")) DC \(f(p("voltage")))")
+            case .acVoltage where p("shape") >= 0.5:
+                // a triangle or sawtooth: PULSE with its rise and fall (one of them an instant for a sawtooth)
+                let period = 1 / max(p("frequency"), 1e-9)
+                let saw = p("shape") >= 1.5
+                let rise = saw ? period * (1 - 1e-6) : period / 2
+                let fall = period - rise
+                // from its lowest point, which the sine-phased wave reaches a quarter (triangle) or half (sawtooth) of a
+                // period after it starts
+                let delay = (saw ? 0.5 : 0.75) * period - p("phase") / 360 * period
+                let start = (delay.truncatingRemainder(dividingBy: period) + period).truncatingRemainder(dividingBy: period)
+                let low = p("offset") - p("amplitude"), high = p("offset") + p("amplitude")
+                lines.append("\(device("V", name)) \(n("plus")) \(n("minus")) PULSE(\(f(low)) \(f(high)) \(f(start)) \(f(rise)) \(f(fall)) 0 \(f(period))) AC 1")
             case .acVoltage:
                 lines.append("\(device("V", name)) \(n("plus")) \(n("minus")) SIN(\(f(p("offset"))) \(f(p("amplitude"))) \(f(p("frequency"))) 0 0 \(f(p("phase")))) AC 1")
             case .squareVoltage:
@@ -1097,7 +1109,7 @@ public enum SpiceNetlist {
                 let sub = subcircuit(block)
                 let pins = block.terminalNames.map { n($0) }.joined(separator: " ")
                 lines.append("X_\(device("X", name)) \(pins) \(sub)")
-            case .wire, .ground, .netLabel, .port, .probe, .speaker, .vuMeter:
+            case .wire, .ground, .netLabel, .text, .port, .probe, .speaker, .vuMeter:
                 break
             default:
                 lines.append("* \(name): a \(part.kind.displayName) has no SPICE equivalent here, left out")

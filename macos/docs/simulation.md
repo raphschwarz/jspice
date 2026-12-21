@@ -37,6 +37,8 @@ through from the keyboard.
 - Arrow keys nudge the selection (⇧ for five units).
 - ⌘D duplicates the selection.
 - Tab steps through the parts.
+- **Text** (in Basics) puts a note on the schematic: type its words, over several lines, in the inspector, and set its
+  size there. A note is not part of the circuit: it joins nothing and is left out of netlists and boards.
 
 Every edit can be undone and redone, and copy and paste work as in any Mac app (see
 [Documents and export](#documents-and-export)).
@@ -304,6 +306,11 @@ JSpice is a real Mac document app:
 
 - one window per circuit;
 - open and save as `.jspice` files, with autosave;
+- open iCircuit files (`.icircuit`, or the Falstad simulator's text files) as they are drawn, converted to a JSpice
+  circuit: saving writes a `.jspice` file and leaves the iCircuit file alone. **File ▸ Import ▸ iCircuit Circuit…**
+  brings one into the window open. Its scopes come too (a scope on a wire watches a label put at the wire's end), and
+  a JK flip-flop becomes a block of a D flip-flop and NAND gates, and text labels become notes. Parts JSpice has no
+  counterpart for (two-way switches, transformers) are left out, and named when the file opens;
 - undo and redo for every edit;
 - copy and paste;
 - export the schematic as PNG or PDF (**File ▸ Export ▸ Image…**, ⇧⌘E);

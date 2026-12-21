@@ -103,7 +103,7 @@ extension EditorState {
         edit("Import Schematic") { $0 = capture.circuit }
         selection = []
         requestFit()
-        let parts = capture.circuit.elements.filter { ![.wire, .ground, .netLabel].contains($0.kind) }.count
+        let parts = capture.circuit.elements.filter { ![.wire, .ground, .netLabel, .text].contains($0.kind) }.count
         let alert = NSAlert()
         alert.messageText = "Read \(parts) parts from \(url.lastPathComponent)"
         var text = "Check the circuit against the drawing before trusting a simulation of it."

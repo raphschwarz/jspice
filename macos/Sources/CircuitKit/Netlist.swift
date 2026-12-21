@@ -190,7 +190,7 @@ public enum NetlistExtractor {
             guard index < topology.elementNodes.count else { return [] }
             return topology.elementNodes[index].prefix(circuit.elements[index].terminalNames.count)
         }
-        let isPart: (Element) -> Bool = { ![.wire, .ground, .netLabel].contains($0.kind) }
+        let isPart: (Element) -> Bool = { ![.wire, .ground, .netLabel, .text].contains($0.kind) }
         // a circuit with no ground and no source to take one from (parts wired for a board, not yet for a simulation)
         // has no ground net: the simulation's reference is then any terminal, which is not the board's GND
         let grounded = circuit.elements.contains {

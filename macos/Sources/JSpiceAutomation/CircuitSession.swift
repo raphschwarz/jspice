@@ -499,7 +499,7 @@ public final class CircuitSession {
 
     func index(ofPart name: String) throws -> Int {
         guard let index = circuit.elements.firstIndex(where: { $0.name == name && $0.kind != .netLabel }) else {
-            let names = circuit.elements.filter { $0.kind != .wire && $0.kind != .ground && $0.kind != .netLabel }.map(\.name)
+            let names = circuit.elements.filter { ![.wire, .ground, .netLabel, .text].contains($0.kind) }.map(\.name)
             throw ToolError("No part named \(name). Parts: \(names.joined(separator: ", "))")
         }
         return index
@@ -608,7 +608,7 @@ public final class CircuitSession {
     static func describe(_ block: BlockDefinition) -> [String: Any] {
         let ports = block.ports
         return ["name": block.name, "inputs": ports.filter { !$0.right }.map(\.name), "outputs": ports.filter(\.right).map(\.name),
-                "parts": block.circuit.elements.filter { ![.wire, .ground, .netLabel, .port].contains($0.kind) }.count]
+                "parts": block.circuit.elements.filter { ![.wire, .ground, .netLabel, .text, .port].contains($0.kind) }.count]
     }
 
     func replace(_ next: Circuit, _ action: String) {
@@ -1979,7 +1979,7 @@ public final class CircuitSession {
             }
         }
         var parts: [String: Any] = [:]
-        for (i, element) in circuit.elements.enumerated() where ![.wire, .ground, .netLabel].contains(element.kind) {
+        for (i, element) in circuit.elements.enumerated() where ![.wire, .ground, .netLabel, .text].contains(element.kind) {
             parts[element.name] = [
                 "voltage": simulator.voltageAcross(i), "current": simulator.current(i),
                 "power": simulator.value(.power, of: i),

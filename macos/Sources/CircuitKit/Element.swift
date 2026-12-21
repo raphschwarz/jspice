@@ -44,6 +44,8 @@ public enum ElementCategory: String, CaseIterable, Sendable, Identifiable {
 
 public enum ElementKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case wire, ground, netLabel, resistor, potentiometer, lamp, capacitor, inductor
+    /// A note on the schematic: its words are the element's name, drawn from `a` (no terminals, nothing simulated)
+    case text
     case dcVoltage, acVoltage, squareVoltage, noiseVoltage, currentSource, keyboardPitch, keyboardGate, audioInput
     case toggleSwitch, pushButton
     case diode, zener, led, npn, pnp, nmos, pmos, njfet, pjfet
@@ -190,6 +192,7 @@ extension ElementKind {
     public var displayName: String {
         switch self {
         case .wire: return "Wire"
+        case .text: return "Text"
         case .ground: return "Ground"
         case .netLabel: return "Net Label"
         case .resistor: return "Resistor"
@@ -303,6 +306,7 @@ extension ElementKind {
     public var namePrefix: String {
         switch self {
         case .wire: return "W"
+        case .text: return "TXT"
         case .ground: return "GND"
         case .netLabel: return "N"
         case .resistor, .potentiometer: return "R"
@@ -354,7 +358,7 @@ extension ElementKind {
 
     public var category: ElementCategory {
         switch self {
-        case .wire, .ground, .netLabel, .resistor, .potentiometer, .lamp, .capacitor, .inductor: return .basics
+        case .wire, .ground, .netLabel, .text, .resistor, .potentiometer, .lamp, .capacitor, .inductor: return .basics
         case .dcVoltage, .acVoltage, .squareVoltage, .noiseVoltage, .currentSource, .keyboardPitch, .keyboardGate, .audioInput: return .sources
         case .toggleSwitch, .pushButton: return .switches
         case .diode, .zener, .led, .npn, .pnp, .nmos, .pmos, .njfet, .pjfet: return .semiconductors
@@ -385,6 +389,7 @@ extension ElementKind {
     public var shortcut: Character? {
         switch self {
         case .wire: return "w"
+        case .text: return nil
         case .ground: return "g"
         case .netLabel: return "h"
         case .resistor: return "r"
@@ -520,6 +525,7 @@ extension ElementKind {
     public var terminalNames: [String] {
         switch self {
         case .ground: return ["gnd"]
+        case .text: return []
         case .netLabel, .port: return ["net"]
         case .block, .part: return []
         case .dcVoltage, .acVoltage, .squareVoltage, .noiseVoltage, .currentSource, .keyboardPitch, .keyboardGate, .audioInput:
@@ -610,7 +616,7 @@ extension ElementKind {
     public var defaultOffset: GridPoint {
         switch self {
         case .ground: return GridPoint(0, 1)
-        case .netLabel, .port: return GridPoint(1, 0)
+        case .netLabel, .port, .text: return GridPoint(1, 0)
         case .nmos, .pmos, .npn, .pnp, .njfet, .pjfet, .triode, .pentode: return GridPoint(2, 0)
         case .timer555: return GridPoint(0, 5)
         case .atmega328p, .atmega2560, .attiny85, .rp2040, .stm32f405, .stm32f373, .stm32f103: return GridPoint(0, board?.length ?? 13)
@@ -623,6 +629,8 @@ extension ElementKind {
         switch self {
         case .wire, .ground, .netLabel, .toggleSwitch, .pushButton, .probe, .ammeter, .loopProbe, .block, .part:
             return []
+        case .text:
+            return [ParamSpec("size", "Text size", unit: "", default: 1, range: 0.5...4, log: false)]
         case .port:
             return [.choice("side", "Side of the block", ["Where it is drawn", "Left (input)", "Right (output)"])]
         case .speaker:
@@ -921,6 +929,7 @@ extension ElementKind {
                 ParamSpec("frequency", "Frequency", unit: "Hz", default: 50, range: 0.01...1_000_000),
                 ParamSpec("offset", "DC offset", unit: "V", default: 0, range: -24...24, log: false),
                 ParamSpec("phase", "Phase", unit: "°", default: 0, range: 0...360, log: false),
+                .choice("shape", "Waveform", ["Sine", "Triangle", "Sawtooth"]),
             ]
         case .squareVoltage:
             return [
@@ -1155,6 +1164,8 @@ public struct Element: Identifiable, Codable, Hashable, Sendable {
     /// switches), [−, +, output] for op-amps, [−, +, output, bias] for OTAs and the eight pins of a 555 in pin order
     public var posts: [GridPoint] {
         switch kind {
+        case .text:
+            return []
         case .ground, .netLabel, .port:
             return [a]
         case .nmos, .pmos, .npn, .pnp, .njfet, .pjfet, .triode:
